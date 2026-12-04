@@ -62,6 +62,7 @@ resources:
 
 network:
   allow_defaults: true    # npm, pypi, github, anthropic API, etc.
+  allow_mcp_servers: true # remote MCP servers configured in Claude Code
   # allow:
   #   - host: "my-api.company.com"
   #     port: 443
@@ -96,6 +97,15 @@ When `allow_defaults: true`, these hosts are reachable:
 | sh.rustup.rs, static.rust-lang.org | Rust install |
 
 Everything else is blocked by default via iptables OUTPUT chain rules.
+
+### MCP Servers
+
+```yaml
+network:
+  allow_mcp_servers: true
+```
+
+aibox reads the remote (HTTP/SSE) MCP servers you've configured in Claude Code — user-level servers in `~/.claude.json` and project servers in `.mcp.json` — and adds them to the allowlist on every `start`. Their OAuth logins are synced along with your Claude credentials. claude.ai connectors (Notion, etc.) already work through `api.anthropic.com`; local stdio servers run inside the VM and need no rule.
 
 ### Host Services
 

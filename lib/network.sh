@@ -3,6 +3,8 @@
 
 # shellcheck source=config.sh
 source "${LIB_DIR}/config.sh"
+# shellcheck source=mcp.sh
+source "${LIB_DIR}/mcp.sh"
 
 # Default allowed hosts (when allow_defaults: true)
 DEFAULT_ALLOWED_HOSTS=(
@@ -64,9 +66,15 @@ apply_network_rules() {
         done
     fi
 
-    # Custom allowed hosts from config
+    # Custom allowed hosts from config (+ remote MCP servers, if enabled)
     local custom_rules
     custom_rules=$(parse_network_rules "${config_file}")
+    if mcp_allow_enabled "${config_file}"; then
+        local project_path
+        project_path=$(parse_config "${config_file}" "project_path" ".")
+        project_path="$(cd "${project_path}" && pwd)"
+        custom_rules+=$'\n'"$(mcp_server_hosts "${project_path}")"
+    fi
     while IFS= read -r rule; do
         [[ -z "${rule}" ]] && continue
         local host="${rule%%:*}"

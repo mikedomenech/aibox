@@ -20,6 +20,10 @@ network:
   # NodeSource, go.dev, Rust tooling, etc.). DNS is always allowed.
   allow_defaults: true
 
+  # Allow the remote (HTTP/SSE) MCP servers configured in Claude Code
+  # (~/.claude.json and the project's .mcp.json) so they work inside the VM
+  allow_mcp_servers: true
+
   # Additional allowed destinations
   # allow:
   #   - host: "my-api.company.com"
