@@ -77,7 +77,13 @@ check_github_token() {
     local status
     status=$(github_token_status "${token}")
     case "${status}" in
-        200) log_step "GitHub token OK" ;;
+        200)
+            if github_use_host_token "${config_file}"; then
+                log_check "GitHub token valid" "host gh login"
+            else
+                log_check "GitHub token valid"
+            fi
+            ;;
         401)
             if github_use_host_token "${config_file}"; then
                 log_warn "Host gh token was rejected by GitHub. Run: gh auth login"

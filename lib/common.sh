@@ -8,9 +8,10 @@ if [[ -t 1 ]]; then
     YELLOW='\033[1;33m'
     BLUE='\033[0;34m'
     BOLD='\033[1m'
+    DIM='\033[2m'
     NC='\033[0m'
 else
-    RED='' GREEN='' YELLOW='' BLUE='' BOLD='' NC=''
+    RED='' GREEN='' YELLOW='' BLUE='' BOLD='' DIM='' NC=''
 fi
 
 # Host filesystem mount points to hide inside OrbStack VMs
@@ -26,11 +27,31 @@ log_success() {
 }
 
 log_warn() {
-    echo -e "${YELLOW}⚠${NC} $*" >&2
+    echo -e "  ${YELLOW}⚠${NC} $*" >&2
 }
 
 log_error() {
     echo -e "${RED}✗${NC} $*" >&2
+}
+
+# Title line for a command, e.g. "aibox-claude  ·  orbstack  ·  starting"
+log_header() {
+    echo ""
+    echo -e "${BOLD}$1${NC}${DIM}$(shift; for p in "$@"; do printf '  ·  %s' "${p}"; done)${NC}"
+    echo ""
+}
+
+# Checklist item: "  ✓ Filesystem isolated — host files hidden"
+log_check() {
+    local text="$1" detail="${2:-}"
+    echo -e "  ${GREEN}✓${NC} ${text}${detail:+${DIM} — ${detail}${NC}}"
+}
+
+# Closing line: "Ready in 2s  →  aibox exec claude"
+log_footer() {
+    echo ""
+    echo -e "${GREEN}${BOLD}$1${NC}${2:+${DIM}  →  $2${NC}}"
+    echo ""
 }
 
 log_step() {
