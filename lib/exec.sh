@@ -3,6 +3,8 @@
 
 # shellcheck source=config.sh
 source "${LIB_DIR}/config.sh"
+# shellcheck source=start.sh
+source "${LIB_DIR}/start.sh"
 
 cmd_exec() {
     local config_file="aibox.yaml"
@@ -46,6 +48,14 @@ cmd_exec() {
     if ! vm_is_running "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' is not running. Run 'aibox start' first."
         exit 1
+    fi
+
+    # Never run the agent in an unprotected VM. Isolation and network rules don't
+    # survive a reboot, and OrbStack can start the VM on its own (bypassing aibox start).
+    if ! check_fs_isolation "${vm_name}" "${runtime}" || ! check_network_rules "${vm_name}" "${runtime}"; then
+        log_warn "VM protections are missing (VM was restarted outside aibox). Re-applying..."
+        _secure_vm "${vm_name}" "${runtime}" "${config_file}" "${project_path}" >/dev/null
+        log_success "Protections restored."
     fi
 
     # Pre-flight: warn if running Claude Code without an API key
@@ -95,6 +105,22 @@ cmd_exec() {
             orbenv_names+="${orbenv_names:+:}${var_name}"
         fi
     done <<< "${passthrough_vars}"
+
+    # Optionally hand the agent the host's current gh token (never written to disk)
+    if github_use_host_token "${config_file}"; then
+        if [[ "${runtime}" == "orbstack" ]]; then
+            local host_token
+            host_token=$(github_host_token)
+            if [[ -n "${host_token}" ]]; then
+                export GH_TOKEN="${host_token}"
+                [[ ":${orbenv_names}:" == *":GH_TOKEN:"* ]] || orbenv_names+="${orbenv_names:+:}GH_TOKEN"
+            else
+                log_warn "github.use_host_token is on, but gh isn't logged in on the host. Run: gh auth login"
+            fi
+        else
+            log_warn "github.use_host_token is only supported with OrbStack"
+        fi
+    fi
 
     local exit_code=0
     case "${runtime}" in

@@ -1,6 +1,6 @@
 # aibox — VM Isolation Configuration
 # Place this file in your project root
-# Docs: https://github.com/mikedomenech/aibox
+# Docs: see the aibox README
 
 # VM runtime (auto-detects if omitted)
 # runtime: orbstack  # orbstack | lima
@@ -44,6 +44,13 @@ env:
     TERM: "xterm-256color"
     LANG: "en_US.UTF-8"
 
+# GitHub access for the agent (gh CLI + git over HTTPS)
+# Default: put a fine-grained GH_TOKEN, scoped to just the repos the agent needs, in .aibox-env.
+# use_host_token: reuse your host `gh auth token` on every exec — always valid, never
+# written to disk, but the agent gets the same GitHub access as your host login.
+# github:
+#   use_host_token: false
+
 # Alternative: load env vars from file (gitignored)
 # env_file: .aibox-env
 
@@ -59,6 +66,9 @@ provision:
     - claude
     # - cursor
     # - aider
+
+  # Script (relative to this file) appended to provisioning, run in the VM
+  # post_install: scripts/aibox-post-install.sh
 
   # extra_packages:
   #   - ripgrep

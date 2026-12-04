@@ -10,7 +10,7 @@ AI coding agents need broad system access to be useful — shell, filesystem, ne
 
 ```bash
 # Install (requires OrbStack or Lima)
-git clone https://github.com/mikedomenech/aibox.git
+git clone <aibox-repo-url> aibox
 cd aibox && ./install.sh
 
 # Authenticate (one-time, on the host)
@@ -150,6 +150,20 @@ Claude Code inside the VM can't open a browser or access the macOS Keychain, so 
 
 **Lima:** OAuth sync is not supported. Set `ANTHROPIC_API_KEY` via environment pass-through or `.aibox-env`.
 
+### GitHub
+
+`gh` and git (over HTTPS, via `gh auth git-credential`) inside the VM authenticate with `GH_TOKEN`. Pick one:
+
+1. **Scoped token (recommended):** create a [fine-grained token](https://github.com/settings/personal-access-tokens) limited to the repos the agent should touch and add `GH_TOKEN=...` to `.aibox-env`.
+2. **Reuse your host login:** set this in `aibox.yaml` (OrbStack only):
+   ```yaml
+   github:
+     use_host_token: true
+   ```
+   `aibox exec` reads `gh auth token` on the host each time, so it never goes stale and is never written to disk. The agent gets the same GitHub access you have.
+
+`aibox start` checks the token against GitHub and warns if it has expired or been revoked.
+
 ## Security Model
 
 **What's isolated:**
@@ -165,7 +179,7 @@ Claude Code inside the VM can't open a browser or access the macOS Keychain, so 
 ## Known Limitations
 
 - macOS only (Apple Silicon and Intel)
-- OrbStack's default filesystem passthrough must be disabled for full isolation — aibox handles this during `setup`
+- OrbStack mounts the host filesystem (`/mnt/mac`, `/Users`, …) into every machine and re-creates those mounts on each boot. aibox hides them behind empty tmpfs overlays and re-applies (and verifies) them on every `start` and `exec`, so a VM that OrbStack restarted on its own is re-secured before any command runs. A process with root in the VM could still unmount them; the agent user has no sudo. Use Lima for stronger isolation.
 - Network rules use iptables inside the VM; resolved IPs are cached at setup time
 
 ## License

@@ -81,17 +81,12 @@ cmd_setup() {
     log_info "Provisioning VM..."
     _provision_vm "${vm_name}" "${runtime}" "${config_file}"
 
-    # Apply network rules
-    log_info "Applying network rules..."
-    apply_network_rules "${vm_name}" "${runtime}" "${config_file}"
+    # Apply + verify filesystem isolation and network rules
+    _secure_vm "${vm_name}" "${runtime}" "${config_file}" "${project_path}"
 
-    # Sync Claude OAuth credentials (OrbStack only)
-    if [[ "${runtime}" == "orbstack" ]]; then
-        _sync_claude_credentials "${vm_name}" "${runtime}"
-    fi
-
-    # Pass environment variables
+    _sync_claude_credentials "${vm_name}" "${runtime}"
     _inject_env_vars "${vm_name}" "${runtime}" "${config_file}"
+    check_github_token "${config_file}"
 
     local end_time elapsed
     end_time=$(date +%s)
@@ -128,50 +123,33 @@ _setup_orbstack() {
     # the project directory — no host filesystem access at all.
 
     log_step "Configuring filesystem isolation..."
-    local host_mounts="${AIBOX_HOST_MOUNTS[*]}"
-    orb run -m "${vm_name}" bash -c "
-        # Create the agent user — no sudo, no password, restricted shell
-        sudo useradd -m -s /bin/bash -G video,staff agent 2>/dev/null || true
-        # Ensure agent is NOT in sudo/admin groups
-        sudo deluser agent sudo 2>/dev/null || true
-        sudo deluser agent admin 2>/dev/null || true
+    local host_user
+    host_user="$(id -un)"
+    orb run -m "${vm_name}" sudo bash -c "
+        set -e
+        # Create the agent user — no sudo, no password
+        useradd -m -s /bin/bash -G video,staff agent 2>/dev/null || true
+        deluser agent sudo 2>/dev/null || true
+        deluser agent admin 2>/dev/null || true
 
-        # Create workspace and bind-mount the project directory
-        sudo mkdir -p /workspace
-        sudo mount --bind '/mnt/mac${project_path}' /workspace
-        sudo chown agent:agent /workspace
+        # Persist the bind mounts across reboots. (The tmpfs overlays that hide the
+        # host can't be persisted: OrbStack re-mounts the host after fstab runs, so
+        # aibox re-applies them on every start/exec — see apply_fs_isolation.)
+        grep -qF ' /workspace ' /etc/fstab || echo '/mnt/mac${project_path} /workspace none bind 0 0' >> /etc/fstab
+        grep -qF ' /home/agent/.claude ' /etc/fstab || echo '/mnt/mac/Users/${host_user}/.claude /home/agent/.claude none bind 0 0' >> /etc/fstab
 
-        # Mount host ~/.claude into the agent home for conversation history / resume
-        sudo mkdir -p /home/agent/.claude
-        if [ -d '/mnt/mac/Users/${USER}/.claude' ]; then
-            sudo mount --bind '/mnt/mac/Users/${USER}/.claude' /home/agent/.claude
-            sudo chown agent:agent /home/agent/.claude
-        fi
-
-        # Hide ALL host filesystem mounts — OrbStack exposes the host at
-        # /mnt/mac AND at native macOS paths (/Users, /Volumes, /Applications, etc.)
-        # The agent user cannot unmount these without root/sudo
-        for hostmount in ${host_mounts}; do
-            if mountpoint -q \"\${hostmount}\" 2>/dev/null || [ -d \"\${hostmount}\" ]; then
-                sudo mount -t tmpfs -o size=1M,mode=000 tmpfs \"\${hostmount}\"
-            fi
-        done
-
-        # Persist mounts across VM restarts (idempotent — each entry checked individually)
-        _fstab_add() { grep -qF \"\$1\" /etc/fstab 2>/dev/null || echo \"\$1\" | sudo tee -a /etc/fstab >/dev/null; }
-        _fstab_add '/mnt/mac${project_path} /workspace none bind 0 0'
-        _fstab_add '/mnt/mac/Users/${USER}/.claude /home/agent/.claude none bind 0 0'
-        for hostmount in ${host_mounts}; do
-            _fstab_add \"tmpfs \${hostmount} tmpfs size=1M,mode=000 0 0\"
-        done
-
-        # Set up agent home directory
-        sudo mkdir -p /home/agent/.config
-        sudo chown -R agent:agent /home/agent
+        mkdir -p /workspace /home/agent/.config
+        chown -R agent:agent /home/agent
     " 2>&1 || {
-        log_error "Failed to set up workspace mount"
+        log_error "Failed to create agent user"
         exit 3
     }
+
+    apply_fs_isolation "${vm_name}" "${project_path}" 2>&1 || {
+        log_error "Failed to set up filesystem isolation"
+        exit 3
+    }
+    orb run -m "${vm_name}" sudo chown agent:agent /workspace 2>/dev/null || true
 }
 
 _setup_lima() {
@@ -241,6 +219,11 @@ ARCH=\$(dpkg --print-architecture)
 echo \"deb [arch=\${ARCH} signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
 sudo apt-get update -qq
 sudo apt-get install -y -qq gh
+
+echo '>>> Configuring git to authenticate to GitHub via gh (uses GH_TOKEN)...'
+id agent >/dev/null 2>&1 || sudo useradd -m -s /bin/bash agent
+sudo -u agent -H git config --global credential.https://github.com.helper '!/usr/bin/gh auth git-credential'
+sudo -u agent -H git config --global credential.https://gist.github.com.helper '!/usr/bin/gh auth git-credential'
 "
 
     # Add language runtimes from config
@@ -315,6 +298,23 @@ echo '>>> Agent \"${agent}\" — manual installation required'
 echo '>>> Installing extra packages: ${pkg_list}'
 sudo apt-get install -y -qq ${pkg_list}
 "
+    fi
+
+    # Run post-install script if specified
+    local post_install
+    post_install=$(parse_config "${config_file}" "provision.post_install" "")
+    if [[ -n "${post_install}" ]]; then
+        local script_path
+        script_path="$(cd "$(dirname "${config_file}")" && pwd)/${post_install}"
+        if [[ -f "${script_path}" ]]; then
+            log_step "Running post-install script: ${post_install}"
+            provision_script+="
+echo '>>> Running post-install script...'
+$(cat "${script_path}")
+"
+        else
+            log_warn "Post-install script not found: ${script_path}"
+        fi
     fi
 
     provision_script+="

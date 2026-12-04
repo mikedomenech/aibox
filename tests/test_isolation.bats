@@ -84,3 +84,17 @@ teardown() {
     run cat vm-file.txt
     [[ "$output" == *"from vm"* ]]
 }
+
+@test "isolation is restored after VM restarts outside aibox" {
+    require_runtime
+    command -v orb &>/dev/null || skip "OrbStack only"
+    "${AIBOX_BIN}" init --force
+    "${AIBOX_BIN}" setup
+    local vm_name
+    vm_name=$("${AIBOX_BIN}" status --json | grep '"name"' | sed 's/.*: "//;s/".*//')
+    orb restart "${vm_name}"
+    run "${AIBOX_BIN}" exec ls /mnt/mac
+    [ "$status" -ne 0 ]
+    run "${AIBOX_BIN}" exec bash -c "ls /Users/$(id -un)/Documents"
+    [ "$status" -ne 0 ]
+}
