@@ -40,7 +40,7 @@ Examples:
     aibox stop                          # Stop the VM
     aibox teardown                      # Destroy the VM
 
-Documentation: https://github.com/mikedomenech/aibox
+Documentation: see README.md in the aibox install source
 EOF
 }
 

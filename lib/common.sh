@@ -8,9 +8,10 @@ if [[ -t 1 ]]; then
     YELLOW='\033[1;33m'
     BLUE='\033[0;34m'
     BOLD='\033[1m'
+    DIM='\033[2m'
     NC='\033[0m'
 else
-    RED='' GREEN='' YELLOW='' BLUE='' BOLD='' NC=''
+    RED='' GREEN='' YELLOW='' BLUE='' BOLD='' DIM='' NC=''
 fi
 
 # Host filesystem mount points to hide inside OrbStack VMs
@@ -26,11 +27,31 @@ log_success() {
 }
 
 log_warn() {
-    echo -e "${YELLOW}⚠${NC} $*" >&2
+    echo -e "  ${YELLOW}⚠${NC} $*" >&2
 }
 
 log_error() {
     echo -e "${RED}✗${NC} $*" >&2
+}
+
+# Title line for a command, e.g. "aibox-claude  ·  orbstack  ·  starting"
+log_header() {
+    echo ""
+    echo -e "${BOLD}$1${NC}${DIM}$(shift; for p in "$@"; do printf '  ·  %s' "${p}"; done)${NC}"
+    echo ""
+}
+
+# Checklist item: "  ✓ Filesystem isolated — host files hidden"
+log_check() {
+    local text="$1" detail="${2:-}"
+    echo -e "  ${GREEN}✓${NC} ${text}${detail:+${DIM} — ${detail}${NC}}"
+}
+
+# Closing line: "Ready in 2s  →  aibox exec claude"
+log_footer() {
+    echo ""
+    echo -e "${GREEN}${BOLD}$1${NC}${2:+${DIM}  →  $2${NC}}"
+    echo ""
 }
 
 log_step() {
@@ -168,6 +189,73 @@ vm_health_check() {
         fi
     done
     return 1
+}
+
+# Apply OrbStack filesystem isolation (idempotent — safe to run on every start/exec)
+#
+# OrbStack auto-mounts the host at /mnt/mac and at native macOS paths, and re-creates
+# those mounts on every boot AFTER /etc/fstab is processed. So tmpfs overlays can't be
+# persisted in fstab — they must be re-applied whenever the VM (re)starts, including
+# when OrbStack starts it on its own.
+#
+# Order matters: bind the project and ~/.claude out of /mnt/mac BEFORE hiding /mnt/mac.
+apply_fs_isolation() {
+    local vm_name="$1" project_path="$2"
+    local host_user
+    host_user="$(id -un)"
+    local host_mounts="${AIBOX_HOST_MOUNTS[*]}"
+
+    orb run -m "${vm_name}" sudo bash -c "
+        set -e
+        # Drop tmpfs lines written by older aibox versions — they never took effect
+        sed -i -E '\\#^tmpfs (${host_mounts// /|}) tmpfs #d' /etc/fstab 2>/dev/null || true
+
+        mkdir -p /workspace /home/agent/.claude
+        if ! mountpoint -q /workspace; then
+            mount --bind '/mnt/mac${project_path}' /workspace
+        fi
+        if ! mountpoint -q /home/agent/.claude && [ -d '/mnt/mac/Users/${host_user}/.claude' ]; then
+            mount --bind '/mnt/mac/Users/${host_user}/.claude' /home/agent/.claude
+        fi
+
+        # Hide every host mount behind an empty, mode-000 tmpfs (unless it already is)
+        for m in ${host_mounts}; do
+            [ -d \"\${m}\" ] || continue
+            top=\$(findmnt -n -o FSTYPE --mountpoint \"\${m}\" 2>/dev/null | tail -1)
+            if [ \"\${top}\" != tmpfs ]; then
+                mount -t tmpfs -o size=1M,mode=000 tmpfs \"\${m}\"
+            fi
+        done
+
+        # Claude Code config stores host paths (/Users/<user>/.claude/...). Recreate just
+        # that one path on the tmpfs as a symlink to the bind-mounted ~/.claude.
+        # Directories are execute-only (111): traversable, not listable.
+        chmod 755 /Users
+        mkdir -p '/Users/${host_user}'
+        ln -sfn /home/agent/.claude '/Users/${host_user}/.claude'
+        chmod 111 '/Users/${host_user}' /Users
+    "
+}
+
+# Verify the unprivileged agent user cannot see the host filesystem.
+# Returns 0 if isolated, 1 if any host mount is readable.
+check_fs_isolation() {
+    local vm_name="$1" runtime="$2"
+    [[ "${runtime}" == "orbstack" ]] || return 0  # Lima only mounts the project dir
+
+    local host_mounts="${AIBOX_HOST_MOUNTS[*]}"
+    orb run -m "${vm_name}" sudo -u agent bash -c "
+        for m in ${host_mounts}; do
+            if [ -d \"\${m}\" ] && ls \"\${m}\" >/dev/null 2>&1; then exit 1; fi
+        done
+        exit 0
+    " 2>/dev/null
+}
+
+# Verify the default-deny network rules are in place.
+check_network_rules() {
+    local vm_name="$1" runtime="$2"
+    vm_exec "${vm_name}" "${runtime}" sudo iptables -S OUTPUT 2>/dev/null | grep -- '-p tcp -j DROP' >/dev/null
 }
 
 # Get elapsed time in human-readable format
