@@ -34,10 +34,30 @@ log_error() {
     echo -e "${RED}✗${NC} $*" >&2
 }
 
-# Title line for a command, e.g. "aibox-claude  ·  orbstack  ·  starting"
-log_header() {
+# Labeled VM summary at the top of a command:
+#   aibox
+#     VM        aibox-claude
+#     Runtime   OrbStack
+#     Status    ● Already running
+# state: running (green) | starting (yellow) | stopped (red); label is free text
+log_vm_header() {
+    local vm_name="$1" runtime="$2" state="$3" label="$4"
+    local runtime_name dot_color
+    case "${runtime}" in
+        orbstack) runtime_name="OrbStack" ;;
+        lima)     runtime_name="Lima" ;;
+        *)        runtime_name="${runtime}" ;;
+    esac
+    case "${state}" in
+        running)  dot_color="${GREEN}" ;;
+        starting) dot_color="${YELLOW}" ;;
+        *)        dot_color="${RED}" ;;
+    esac
     echo ""
-    echo -e "${BOLD}$1${NC}${DIM}$(shift; for p in "$@"; do printf '  ·  %s' "${p}"; done)${NC}"
+    echo -e "${BOLD}aibox${NC}"
+    echo -e "  ${DIM}VM${NC}        ${BOLD}${vm_name}${NC}"
+    echo -e "  ${DIM}Runtime${NC}   ${BLUE}${runtime_name}${NC}"
+    echo -e "  ${DIM}Status${NC}    ${dot_color}● ${label}${NC}"
     echo ""
 }
 
