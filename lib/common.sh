@@ -38,7 +38,7 @@ log_error() {
 #   aibox
 #     VM        aibox-claude
 #     Runtime   OrbStack
-#     Status    ● Already running
+#     Status    Already running
 # state: running (green) | starting (yellow) | stopped (red); label is free text
 log_vm_header() {
     local vm_name="$1" runtime="$2" state="$3" label="$4"
@@ -57,7 +57,7 @@ log_vm_header() {
     echo -e "${BOLD}aibox${NC}"
     echo -e "  ${DIM}VM${NC}        ${BOLD}${vm_name}${NC}"
     echo -e "  ${DIM}Runtime${NC}   ${BLUE}${runtime_name}${NC}"
-    echo -e "  ${DIM}Status${NC}    ${dot_color}● ${label}${NC}"
+    echo -e "  ${DIM}Status${NC}    ${dot_color}${label}${NC}"
     echo ""
 }
 
