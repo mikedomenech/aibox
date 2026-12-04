@@ -97,6 +97,14 @@ _secure_vm() {
         exit 3
     fi
     log_check "Network locked to allowlist"
+
+    if mcp_allow_enabled "${config_file}"; then
+        local mcp_hosts
+        mcp_hosts=$(mcp_server_hosts "${project_path}" | sed 's/:443$//' | paste -sd, - | sed 's/,/, /g')
+        if [[ -n "${mcp_hosts}" ]]; then
+            log_check "MCP servers allowed" "${mcp_hosts}"
+        fi
+    fi
 }
 
 _inject_env_vars() {
