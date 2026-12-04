@@ -49,9 +49,9 @@ cmd_start() {
     # If already running (e.g. OrbStack started it on its own), still re-apply the
     # isolation and network rules — they don't survive a reboot.
     if vm_is_running "${vm_name}" "${runtime}"; then
-        log_header "${vm_name}" "${runtime}" "already running"
+        log_vm_header "${vm_name}" "${runtime}" running "Already running"
     else
-        log_header "${vm_name}" "${runtime}" "starting"
+        log_vm_header "${vm_name}" "${runtime}" starting "Starting…"
         case "${runtime}" in
             orbstack) orb start "${vm_name}" >/dev/null 2>&1 ;;
             lima)     limactl start "${vm_name}" >/dev/null 2>&1 ;;
