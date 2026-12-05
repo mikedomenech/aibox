@@ -22,12 +22,11 @@ affected pages, and remove it here.
 
 See [gotchas](gotchas.md) for details.
 
-- Default-deny IPv6 (`ip6tables -A OUTPUT -j DROP`, or disable IPv6).
-- Delete or wire up `templates/network-defaults.yaml`.
-- Write credentials with mode `600` if the VM can still read them.
+- Run the new VM tests (`test_isolation.bats`) on OrbStack and on Lima. Lima OAuth and protection are untested.
+- Restrict `allow_mcp_servers` to hosts the host itself configured (ignore an agent-created `.mcp.json`), or require confirmation for new hosts.
+- Protect files created mid-session (inotify watcher, or re-protect from a Claude Code hook in the VM).
 - Quote `.aibox-env` values when writing profile.d.
 - Lima parity: env delivery on exec, host services.
-- Include the project path hash in the VM name to avoid collisions.
 - `status` should show live iptables, MCP hosts and protection state.
 - A command to refresh or upgrade tools other than Claude Code without teardown.
 - Spec edge cases still open in `specs/spec.md`: a Docker-in-VM story, and large `node_modules` sharing.

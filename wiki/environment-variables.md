@@ -1,6 +1,6 @@
 ---
 title: Environment variables
-sources: [lib/start.sh, lib/exec.sh, lib/config.sh, lib/init.sh, .gitignore]
+sources: [lib/start.sh, lib/exec.sh, lib/config.sh, lib/protect.sh, lib/init.sh, .gitignore]
 updated: 2026-12-04
 ---
 
@@ -17,7 +17,7 @@ The VM never inherits the host environment. Variables come from three places:
 ## Two delivery paths (and why)
 
 1. **`/etc/profile.d/aibox-env.sh`**, written by `_inject_env_vars` on start. Only **login shells** source it.
-2. **`ORBENV`** in `cmd_exec`. `orb run` doesn't start a login shell, so exec exports each `.aibox-env` key and each set pass-through var on the host, then passes the colon-separated name list in `ORBENV`, which OrbStack forwards. This was fixed in PR #9. An `/etc/environment` approach was tried and removed because it clobbered the file.
+2. **`ORBENV`** in `cmd_exec`. `orb run` doesn't start a login shell, so exec builds `env_pairs` from `.aibox-env` (and the host gh token), then runs `env "${env_pairs[@]}" ORBENV=<names> <orb path> run …`. OrbStack forwards the variables named in `ORBENV`. **Values are never exported into aibox's own host process**: before 2026-12-04 they were, so a planted `PATH=` changed which `orb` ran. Pass-through vars are already in the host env, so only their names are added. PR #9 introduced ORBENV. An `/etc/environment` approach was tried and removed because it clobbered the file.
 
 Consequences:
 
@@ -27,7 +27,9 @@ Consequences:
 ## `.aibox-env` parsing
 
 - `load_env_file` (start) skips blank lines and `#` lines and handles a missing final newline.
-- exec additionally validates `KEY=VALUE` format and the key name (`^[A-Za-z_][A-Za-z0-9_]*$`), and warns on and skips bad lines.
+- Both exec and start check `KEY=VALUE` format and `env_name_allowed`: a valid name, and not one of the host-affecting names such as `PATH`, `BASH_ENV`, `LD_*`, `DYLD_*` or `ORBENV`. They warn on and skip bad lines.
+- The file path comes from `config_env_file`, which refuses symlinks and paths outside the project.
+- Inside the VM the file is **hidden** (bound over by an empty mode-000 file), so the agent can't read your secrets or change them. See [host-protection](host-protection.md).
 - Values aren't unquoted or escaped. In profile.d they're written as `export KEY=value` verbatim, so values with spaces or shell metacharacters break the profile script. Pass-through values are single-quoted, so a value containing `'` breaks that line.
 
 `aibox init` writes `.aibox-env.example` and makes sure `.aibox-env` is in `.gitignore`.

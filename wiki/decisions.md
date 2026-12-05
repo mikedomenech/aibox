@@ -11,6 +11,10 @@ whenever a change makes a non-obvious choice.
 
 | Date | Decision | Why | Ref |
 |------|----------|-----|-----|
+| 2026-12-04 | **Treat project files as untrusted by the host.** Make `.git/config`/hooks, project Claude settings and `aibox.yaml` read-only, and hide `.aibox-env`, inside the VM on every start and exec. Host-side, refuse symlinked or out-of-project paths and host-affecting env names, and scope env to `orb` | A session inside aibox showed the agent could plant code the host runs later (git hooks, Claude hooks, a `PATH` hijack via `.aibox-env`). Read-only binds keep commits working. Opt-outs exist for git-config-writing workflows | fix/security-gotchas |
+| 2026-12-04 | **VM-local `~/.claude`**: a one-way copy of config, the token written only in the VM. `share_history` opt-in | The host `~/.claude` bind was writable (host settings hooks). It also put the token in a mode-644 host file. Default off, because shared history lets the agent write memory that host sessions read | fix/security-gotchas |
+| 2026-12-04 | IPv6 default-deny with REJECT, keeping ICMPv6 | IPv6 was unfiltered. REJECT gives a fast fallback to IPv4. ND needs ICMPv6 | fix/security-gotchas |
+| 2026-12-04 | VM name gets a path hash, with a legacy-name fallback. Exact-match VM lookups | Same-named dirs shared a VM. Prefix matching would confuse the old and new names | fix/security-gotchas |
 | 2026-12-04 | Adopt an LLM-maintained wiki (`wiki/`) with a mandatory update procedure and a Stop-hook staleness check | Keep the project's knowledge current as Claude makes most changes | this PR |
 | 2026-12-04 | Auto-update Claude Code on `start` (opt out with `provision.auto_update: false`). Check the latest version on the host, install as root in the VM | Claude is installed globally as root, so `agent` can't self-update | #15 |
 | 2026-12-04 | Allow remote MCP servers from Claude Code config (`network.allow_mcp_servers`), parsing JSON with JXA (`osascript`) | MCP servers failed inside the VM. JXA avoids a jq dependency on macOS | #14 |

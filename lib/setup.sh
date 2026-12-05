@@ -46,7 +46,7 @@ cmd_setup() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     # Check if already exists
     if vm_exists "${vm_name}" "${runtime}"; then
@@ -123,8 +123,6 @@ _setup_orbstack() {
     # the project directory — no host filesystem access at all.
 
     log_step "Configuring filesystem isolation..."
-    local host_user
-    host_user="$(id -un)"
     orb run -m "${vm_name}" sudo bash -c "
         set -e
         # Create the agent user — no sudo, no password
@@ -132,13 +130,14 @@ _setup_orbstack() {
         deluser agent sudo 2>/dev/null || true
         deluser agent admin 2>/dev/null || true
 
-        # Persist the bind mounts across reboots. (The tmpfs overlays that hide the
-        # host can't be persisted: OrbStack re-mounts the host after fstab runs, so
+        # Persist the project bind mount across reboots. (The tmpfs overlays that hide
+        # the host can't be persisted: OrbStack re-mounts the host after fstab runs, so
         # aibox re-applies them on every start/exec — see apply_fs_isolation.)
+        # ~/.claude is VM-local on purpose: it is not bind-mounted from the host.
         grep -qF ' /workspace ' /etc/fstab || echo '/mnt/mac${project_path} /workspace none bind 0 0' >> /etc/fstab
-        grep -qF ' /home/agent/.claude ' /etc/fstab || echo '/mnt/mac/Users/${host_user}/.claude /home/agent/.claude none bind 0 0' >> /etc/fstab
 
-        mkdir -p /workspace /home/agent/.config
+        mkdir -p /workspace /home/agent/.config /home/agent/.claude
+        chmod 700 /home/agent/.claude
         chown -R agent:agent /home/agent
     " 2>&1 || {
         log_error "Failed to create agent user"
@@ -306,7 +305,9 @@ sudo apt-get install -y -qq ${pkg_list}
     if [[ -n "${post_install}" ]]; then
         local script_path
         script_path="$(cd "$(dirname "${config_file}")" && pwd)/${post_install}"
-        if [[ -f "${script_path}" ]]; then
+        if ! config_path_safe "${config_file}" "${script_path}"; then
+            log_warn "Skipping post-install script"
+        elif [[ -f "${script_path}" ]]; then
             log_step "Running post-install script: ${post_install}"
             provision_script+="
 echo '>>> Running post-install script...'

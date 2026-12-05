@@ -262,3 +262,50 @@ validate_config() {
 
     return "${errors}"
 }
+
+# The project directory is writable by the agent, so paths in aibox.yaml and the files
+# they point to are untrusted input for aibox on the host. A planted symlink, or an
+# env_file/post_install outside the project, would make aibox read any host file (such
+# as ~/.ssh/id_rsa) and copy its contents into the VM.
+#
+# Returns 0 if path (relative to the current directory) is safe to read: it doesn't exist
+# yet, or it is a regular file, not a symlink, inside the config file's directory.
+config_path_safe() {
+    local config_file="$1" path="$2"
+    [[ -e "${path}" || -L "${path}" ]] || return 0
+    if [[ -L "${path}" ]]; then
+        log_warn "Ignoring ${path}: it is a symlink"
+        return 1
+    fi
+    local base dir
+    base=$(cd -P "$(dirname "${config_file}")" 2>/dev/null && pwd) || return 1
+    dir=$(cd -P "$(dirname "${path}")" 2>/dev/null && pwd) || return 1
+    case "${dir}/" in
+        "${base}/"*) return 0 ;;
+    esac
+    log_warn "Ignoring ${path}: it is outside the project directory (${base})"
+    return 1
+}
+
+# Path of the env file (env_file, default .aibox-env), or nothing if it isn't safe to read.
+config_env_file() {
+    local config_file="$1"
+    local env_file
+    env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
+    config_path_safe "${config_file}" "${env_file}" || return 0
+    echo "${env_file}"
+}
+
+# Whether an env file may set this variable. Valid names only, and none that change how
+# the shell or aibox itself behave on the host (or that would break the VM).
+env_name_allowed() {
+    local key="$1"
+    [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+    case "${key}" in
+        PATH|HOME|USER|LOGNAME|SHELL|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE|TMPDIR|ORBENV)
+            return 1 ;;
+        LD_*|DYLD_*|BASH_FUNC_*|ORB_*)
+            return 1 ;;
+    esac
+    return 0
+}

@@ -33,8 +33,8 @@ github_effective_token() {
     fi
 
     local env_file
-    env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
-    if [[ -f "${env_file}" ]]; then
+    env_file=$(config_env_file "${config_file}")
+    if [[ -n "${env_file}" && -f "${env_file}" ]]; then
         local line
         line=$(grep -E '^(GH_TOKEN|GITHUB_TOKEN)=' "${env_file}" | head -1 || true)
         if [[ -n "${line}" ]]; then

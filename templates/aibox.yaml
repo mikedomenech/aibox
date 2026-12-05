@@ -55,6 +55,20 @@ env:
 # github:
 #   use_host_token: false
 
+# Claude Code config. The VM gets its own copy of ~/.claude (settings, plugins, commands),
+# refreshed on every start. Nothing the agent changes there reaches your Mac.
+# share_history: also share conversation history (~/.claude/projects) with the host, so
+# you can --resume VM sessions on the Mac. The agent can then write there, including the
+# auto-memory files that Claude sessions on your Mac read. OrbStack only.
+# claude:
+#   share_history: false
+
+# Files your Mac runs or reads are made read-only inside the VM, so the agent can't plant
+# code that later runs on the host. aibox.yaml and .aibox-env are always protected.
+# protect:
+#   git: true              # .git/config + hooks. In the VM, git push -u and git remote add then fail
+#   claude_settings: true  # .claude/settings*.json and .mcp.json
+
 # Alternative: load env vars from file (gitignored)
 # env_file: .aibox-env
 

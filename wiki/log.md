@@ -9,6 +9,14 @@ updated: 2026-12-04
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
 
+## 2026-12-04: host-escape hardening and gotcha fixes (fix/security-gotchas)
+
+- Code: VM-local `~/.claude` (one-way config copy, token only in the VM, `claude.share_history` opt-in). New `lib/protect.sh` (read-only `.git`/config files in the VM on every start and exec). Untrusted-input checks in `lib/config.sh`. Env scoped to `orb` in exec. IPv6 default-deny. Path-hashed VM names with exact lookups. Deleted `templates/network-defaults.yaml`. New `tests/test_protect.bats` and VM tests in `test_isolation.bats`.
+- New page: [host-protection](host-protection.md).
+- Rewritten: [security-model](security-model.md), [filesystem-isolation](filesystem-isolation.md), [authentication](authentication.md), [gotchas](gotchas.md) (it now has a Fixed section).
+- Updated: [architecture](architecture.md), [commands](commands.md), [configuration](configuration.md), [environment-variables](environment-variables.md), [github-access](github-access.md), [mcp-servers](mcp-servers.md), [network-isolation](network-isolation.md), [overview](overview.md), [provisioning](provisioning.md), [runtimes](runtimes.md), [testing](testing.md), [decisions](decisions.md), [open-work](open-work.md), [index](index.md).
+- VM-side behavior is untested here (no OrbStack). The `.git`/config selection logic was dry-run with stubbed mounts. Host-side checks were exercised with a fake `orb`.
+
 ## 2026-12-04: wiki created
 
 - Built the wiki from a full read of `bin/`, `lib/`, `templates/`, `tests/`, `specs/`, the README and git history up to `646b525` (PR #15).

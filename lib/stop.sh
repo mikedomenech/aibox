@@ -31,7 +31,7 @@ cmd_stop() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     if ! vm_is_running "${vm_name}" "${runtime}"; then
         log_warn "VM '${vm_name}' is not running."

@@ -31,7 +31,7 @@ cmd_teardown() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     if ! vm_exists "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' not found."

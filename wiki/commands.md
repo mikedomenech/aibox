@@ -13,8 +13,8 @@ runtime, `project_path` and the VM name the same way. See [architecture](archite
 |---------|-------|--------------|------------|
 | `init` | `--force`, `--preset <node\|python\|go\|rust\|fullstack>` | Writes `aibox.yaml` and `.aibox-env.example`, and gitignores `.aibox-env` | 1 if config exists or the preset is unknown |
 | `setup` | `--config`, `--runtime` | `validate_config` → create VM → [provision](provisioning.md) → `_secure_vm` → sync creds → inject env → check GitHub token | 1 config error or VM exists · 2 no runtime · 3 create/provision/secure failed |
-| `start` | `--config` | Starts the VM if it's stopped (with a health check: 3 retries, 2s apart). **Always** runs `_secure_vm`, cred sync, Claude Code auto-update, env injection and the GitHub token check | 1 VM missing · 3 start or secure failed |
-| `exec` | `--config` (**must be first**), then the command | Requires a running VM. Re-secures it if a check fails, runs the Claude auth preflight, builds `ORBENV`, and runs the command as `agent` in `/workspace` | the command's own code · 1 not running · 3 VM died mid-command |
+| `start` | `--config` | Starts the VM if it's stopped (with a health check: 3 retries, 2s apart). **Always** runs `_secure_vm` (including host-run file protection), the Claude config and login copy, Claude Code auto-update, env injection and the GitHub token check | 1 VM missing · 3 start or secure failed |
+| `exec` | `--config` (**must be first**), then the command | Requires a running VM. Re-secures it if a check fails, **re-protects host-run files every time**, runs the Claude auth preflight, and runs the command as `agent` in `/workspace` with env scoped to `orb` | the command's own code · 1 not running · 3 VM died mid-command or protection failed |
 | `status` | `--json`, `--config` | Status (running, stopped or unresponsive), resources, network rules from config, env var **names** | 1 VM missing |
 | `stop` | `--force`, `--config` | `orb stop` / `limactl stop` | 1 not running |
 | `teardown` | `--yes/-y`, `--config` | Confirms, force-stops, deletes the VM. Host files are untouched | 1 missing/failed · 2 cancelled |

@@ -1,6 +1,6 @@
 ---
 title: Network isolation
-sources: [lib/network.sh, lib/mcp.sh, templates/network-defaults.yaml, tests/test_network.bats, tests/test_mcp.bats]
+sources: [lib/network.sh, lib/mcp.sh, lib/common.sh, tests/test_network.bats, tests/test_mcp.bats, tests/test_protect.bats]
 updated: 2026-12-04
 ---
 
@@ -15,15 +15,16 @@ Everything is computed **on the host** and sent to the VM as one `bash -c "rule;
 3. Custom `network.allow[]` entries from `aibox.yaml`, plus the remote MCP server hosts if `network.allow_mcp_servers` is set. See [mcp-servers](mcp-servers.md).
 4. `network.host_services[]` ports: allow to the VM's `host.internal` IPv4, its IPv6 (via `ip6tables`) and its default gateway.
 5. Default deny: `-p tcp -j DROP` and `-p udp -j DROP`.
+6. **IPv6** (`rules6`), only if the VM has an IPv6 stack (`/proc/net/if_inet6`): flush, then accept loopback, established traffic, **ICMPv6** (neighbor discovery needs it), DNS and the host-service `host.internal` IPv6, then `-p tcp -j REJECT` and `-p udp -j REJECT`. The rules are chained with `&&`, so a failure leaves the REJECT rules out and the check fails. Allowlisted hosts are IPv4-only (A records), so IPv6 is otherwise closed. REJECT rather than DROP makes clients that try IPv6 first fall back to IPv4 immediately instead of hanging.
 
-`check_network_rules` only checks that `-p tcp -j DROP` is present in `iptables -S OUTPUT`.
+`check_network_rules` checks that `-p tcp -j DROP` is in `iptables -S OUTPUT`, and, when the VM
+has IPv6, that `-p tcp -j REJECT` is in `ip6tables -S OUTPUT`.
 
 ## Authoritative default list
 
-**`DEFAULT_ALLOWED_HOSTS` in `lib/network.sh` is the real list.** `templates/network-defaults.yaml`
-is **not read by any code**, and it is missing `github.com:22`, `cli.github.com`,
-`raw.githubusercontent.com` and `objects.githubusercontent.com`. When you change defaults, update
-the array, the README table and this page. Either delete the YAML or keep it in sync.
+**`DEFAULT_ALLOWED_HOSTS` in `lib/network.sh` is the only list.** (A `templates/network-defaults.yaml`
+existed, was never read, and drifted. It was deleted on 2026-12-04.) When you change defaults,
+update the array, the README table and this page.
 
 Current defaults: npm registry, PyPI (+ files), github.com (443 + 22), api.github.com,
 cli.github.com, raw/objects.githubusercontent.com, api.anthropic.com, deb.nodesource.com, go.dev,
@@ -46,8 +47,8 @@ always the host.
 
 ## Gaps
 
-These are listed in [security-model](security-model.md) and [gotchas](gotchas.md): IPv6 isn't
-default-denied, DNS is open, and matching is by IP, not hostname.
+These are listed in [security-model](security-model.md) and [gotchas](gotchas.md): DNS is open,
+and matching is by IP, not hostname.
 
 ## Adding a default host
 

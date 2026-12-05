@@ -43,7 +43,7 @@ cmd_exec() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     if ! vm_is_running "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' is not running. Run 'aibox start' first."
@@ -58,6 +58,13 @@ cmd_exec() {
         log_success "Protections restored."
     fi
 
+    # Re-protect host-run files on every exec (cheap, idempotent): covers repos and config
+    # files that appeared since the last command. See protect.sh.
+    if ! apply_project_protection "${vm_name}" "${runtime}" "${config_file}" "${project_path}" >/dev/null; then
+        log_error "Could not protect .git and aibox config inside the VM. Not running the command."
+        exit 3
+    fi
+
     # Pre-flight: warn if running Claude Code without an API key
     # OAuth login won't work inside the VM (no browser, no macOS Keychain)
     if [[ "$1" == "claude" ]]; then
@@ -67,12 +74,15 @@ cmd_exec() {
     # Execute command inside VM as the unprivileged "agent" user
     # The agent user has no sudo access — cannot unmount /mnt/mac or escalate privileges
     #
-    # Load env vars from .aibox-env and export them so orb run passes them via ORBENV
-    # (orb run doesn't source /etc/profile.d/ for non-login shells)
+    # Env vars from .aibox-env go to orb via ORBENV (orb run doesn't source
+    # /etc/profile.d/ for non-login shells). They are set only in the environment of the
+    # orb command (env_pairs), never exported into this host process: the env file is in
+    # the project, and a planted PATH= or DYLD_*= must not change what runs on the host.
     local env_file
-    env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
+    env_file=$(config_env_file "${config_file}")
     local orbenv_names=""
-    if [[ -f "${env_file}" ]]; then
+    local env_pairs=()
+    if [[ -n "${env_file}" && -f "${env_file}" ]]; then
         while IFS= read -r line || [[ -n "${line}" ]]; do
             [[ -z "${line}" || "${line}" == \#* ]] && continue
 
@@ -85,13 +95,13 @@ cmd_exec() {
             local key="${line%%=*}"
             local val="${line#*=}"
 
-            # Validate key is a valid env var name
-            if [[ -z "${key}" || ! "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-                log_warn "Skipping invalid variable name in ${env_file}: '${key}'"
+            # Validate key: a valid name, and not one that changes host behavior
+            if ! env_name_allowed "${key}"; then
+                log_warn "Skipping variable '${key}' in ${env_file}: invalid or not allowed"
                 continue
             fi
 
-            export "${key}=${val}"
+            env_pairs+=("${key}=${val}")
             orbenv_names+="${orbenv_names:+:}${key}"
         done < "${env_file}"
     fi
@@ -112,7 +122,7 @@ cmd_exec() {
             local host_token
             host_token=$(github_host_token)
             if [[ -n "${host_token}" ]]; then
-                export GH_TOKEN="${host_token}"
+                env_pairs+=("GH_TOKEN=${host_token}")
                 [[ ":${orbenv_names}:" == *":GH_TOKEN:"* ]] || orbenv_names+="${orbenv_names:+:}GH_TOKEN"
             else
                 log_warn "github.use_host_token is on, but gh isn't logged in on the host. Run: gh auth login"
@@ -125,7 +135,11 @@ cmd_exec() {
     local exit_code=0
     case "${runtime}" in
         orbstack)
-            ORBENV="${orbenv_names}" orb run -m "${vm_name}" -u agent -w /workspace "$@" || exit_code=$?
+            # Resolve orb with the host's own PATH, before any project-supplied variables
+            local orb_bin
+            orb_bin=$(command -v orb)
+            env ${env_pairs[@]+"${env_pairs[@]}"} ORBENV="${orbenv_names}" \
+                "${orb_bin}" run -m "${vm_name}" -u agent -w /workspace "$@" || exit_code=$?
             ;;
         lima)
             limactl shell --workdir /workspace "${vm_name}" -- sudo -u agent "$@" || exit_code=$?
@@ -158,13 +172,9 @@ _check_claude_auth() {
     if [[ "${phase}" == "post" ]]; then
         # Post-failure: check what's actually available inside the VM
 
-        # Check OAuth credentials file inside the VM (OrbStack only — Lima doesn't mount ~/.claude)
-        if [[ "${runtime}" == "orbstack" ]]; then
-            local vm_creds
-            vm_creds=$(vm_exec "${vm_name}" "${runtime}" sudo -u agent bash -c 'cat /home/agent/.claude/.credentials.json 2>/dev/null' 2>/dev/null) || true
-            if [[ -n "${vm_creds}" ]]; then
-                has_key=true
-            fi
+        # Check the OAuth credentials file inside the VM (without reading the token out)
+        if vm_exec "${vm_name}" "${runtime}" sudo -u agent test -s /home/agent/.claude/.credentials.json 2>/dev/null; then
+            has_key=true
         fi
 
         # Check ANTHROPIC_API_KEY in the VM environment
@@ -178,12 +188,9 @@ _check_claude_auth() {
     else
         # Pre-flight: check host-side config to predict availability
 
-        # Check 1: OAuth credentials file (only useful for OrbStack which mounts ~/.claude)
-        if [[ "${runtime}" == "orbstack" ]]; then
-            local creds_file="${HOME}/.claude/.credentials.json"
-            if [[ -f "${creds_file}" ]] && [[ -s "${creds_file}" ]]; then
-                has_key=true
-            fi
+        # Check 1: OAuth credentials synced into the VM by aibox start
+        if vm_exec "${vm_name}" "${runtime}" sudo test -s /home/agent/.claude/.credentials.json 2>/dev/null; then
+            has_key=true
         fi
 
         # Check 2: ANTHROPIC_API_KEY in host environment (will be passed through)
@@ -198,8 +205,8 @@ _check_claude_auth() {
         # Check 3: ANTHROPIC_API_KEY in .aibox-env file
         if [[ "${has_key}" == "false" ]]; then
             local env_file
-            env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
-            if [[ -f "${env_file}" ]] && grep -q "^ANTHROPIC_API_KEY=" "${env_file}" 2>/dev/null; then
+            env_file=$(config_env_file "${config_file}")
+            if [[ -n "${env_file}" && -f "${env_file}" ]] && grep -q "^ANTHROPIC_API_KEY=" "${env_file}" 2>/dev/null; then
                 has_key=true
             fi
         fi

@@ -52,6 +52,17 @@ apply_network_rules() {
     rules+=("sudo iptables -A OUTPUT -p udp --dport 53 -j ACCEPT")
     rules+=("sudo iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
 
+    # IPv6 gets the same default-deny. Allowlisted hosts are resolved to IPv4 only, so
+    # IPv6 is limited to loopback, DNS, ICMPv6 (neighbor discovery needs it) and host
+    # services. Rules are inserted in order: these base rules, accepts, then REJECT last.
+    local rules6=()
+    rules6+=("sudo ip6tables -F OUTPUT")
+    rules6+=("sudo ip6tables -A OUTPUT -o lo -j ACCEPT")
+    rules6+=("sudo ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT")
+    rules6+=("sudo ip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT")
+    rules6+=("sudo ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT")
+    rules6+=("sudo ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+
     # Resolve and add default allowed hosts
     if [[ "${allow_defaults}" == "true" ]]; then
         for entry in "${DEFAULT_ALLOWED_HOSTS[@]}"; do
@@ -104,7 +115,7 @@ apply_network_rules() {
             rules+=("sudo iptables -A OUTPUT -p tcp -d ${host_ipv4} --dport ${port} -j ACCEPT")
         fi
         if [[ -n "${host_ipv6}" ]]; then
-            rules+=("sudo ip6tables -A OUTPUT -p tcp -d ${host_ipv6} --dport ${port} -j ACCEPT 2>/dev/null || true")
+            rules6+=("sudo ip6tables -A OUTPUT -p tcp -d ${host_ipv6} --dport ${port} -j ACCEPT")
         fi
         # Also allow via default gateway as fallback
         local gateway
@@ -117,6 +128,16 @@ apply_network_rules() {
     # Default deny
     rules+=("sudo iptables -A OUTPUT -p tcp -j DROP")
     rules+=("sudo iptables -A OUTPUT -p udp -j DROP")
+    # REJECT (not DROP) for IPv6, so clients that try IPv6 first fail fast and fall back
+    # to IPv4 instead of hanging until a timeout
+    rules6+=("sudo ip6tables -A OUTPUT -p tcp -j REJECT")
+    rules6+=("sudo ip6tables -A OUTPUT -p udp -j REJECT")
+
+    # Only skip IPv6 if the VM has no IPv6 stack at all. If it has one, ip6tables
+    # failures stay visible and check_network_rules fails.
+    local joined6
+    joined6=$(printf '%s && ' "${rules6[@]}")
+    rules+=("if [ -e /proc/net/if_inet6 ]; then ${joined6% && }; fi")
 
     # Join all rules with semicolons and execute as one command
     local joined

@@ -17,10 +17,11 @@ This is the LLM-maintained knowledge base for aibox. The rules for maintaining i
 ## Subsystems
 
 - [security-model](security-model.md): layers of defense, what's shared, known weaknesses
-- [filesystem-isolation](filesystem-isolation.md): Lima mounts vs OrbStack tmpfs hiding, re-applied every start and exec
+- [host-protection](host-protection.md): stopping the agent from planting code your Mac later runs (git, Claude settings, aibox config)
+- [filesystem-isolation](filesystem-isolation.md): Lima mounts vs OrbStack tmpfs hiding, VM-local `~/.claude`, re-applied every start and exec
 - [network-isolation](network-isolation.md): iptables allowlist built on the host, default hosts, host services
 - [mcp-servers](mcp-servers.md): allowing remote MCP servers from Claude Code config
-- [authentication](authentication.md): Keychain → VM OAuth sync, `.claude.json`, auth diagnostics
+- [authentication](authentication.md): one-way `~/.claude` copy, Keychain → VM token, auth diagnostics
 - [github-access](github-access.md): `GH_TOKEN` vs `use_host_token`, gh credential helper, validation
 - [environment-variables](environment-variables.md): pass-through, static and `.aibox-env`; profile.d vs ORBENV
 - [provisioning](provisioning.md): what `setup` installs and in what order

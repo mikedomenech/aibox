@@ -30,5 +30,9 @@ JSON is parsed with **JavaScript for Automation via `osascript`**, so it has no 
 The output goes into `apply_network_rules` as custom rules. `_secure_vm` prints them as
 `✓ MCP servers allowed — host, host`.
 
-OAuth logins for remote MCP servers live in `~/.claude/.credentials.json`, which is synced along
-with the Claude login. See [authentication](authentication.md).
+OAuth logins for remote MCP servers are part of the Keychain credentials JSON, which is copied into
+the VM along with the Claude login. See [authentication](authentication.md).
+
+**`.mcp.json` is project content.** Inside the VM an existing one is read-only. If none exists,
+the agent could create one, and the next `start` would allowlist its hosts. See
+[host-protection](host-protection.md).

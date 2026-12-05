@@ -1,6 +1,6 @@
 ---
 title: Configuration (aibox.yaml)
-sources: [lib/config.sh, templates/aibox.yaml, lib/init.sh, specs/contracts/config-schema.md]
+sources: [lib/config.sh, lib/protect.sh, templates/aibox.yaml, lib/init.sh, specs/contracts/config-schema.md]
 updated: 2026-12-04
 ---
 
@@ -20,15 +20,20 @@ Template: `templates/aibox.yaml`. `aibox init` copies it, optionally with a pres
 | `network.allow[]` (`host`, `port`) | — | network rules, status |
 | `network.host_services[]` (`port`) | — | network rules, status |
 | `env.pass_through[]`, `env.static{}` | — | [environment-variables](environment-variables.md) |
-| `env_file` | `.aibox-env` | env, auth check, github |
+| `env_file` | `.aibox-env` | env, auth check, github. Refused if it's a symlink or outside the project (`config_env_file`) |
+| `claude.share_history` | `false` | share host `~/.claude/projects` with the VM (OrbStack). See [authentication](authentication.md) |
+| `protect.git` | `true` | `.git/config` and hooks read-only in the VM. See [host-protection](host-protection.md) |
+| `protect.claude_settings` | `true` | `.claude/settings*.json` and `.mcp.json` read-only in the VM |
 | `github.use_host_token` | `false` | [github-access](github-access.md) |
 | `provision.languages.node/python/go/rust` | template: node 22 | [provisioning](provisioning.md) |
 | `provision.agents[]` | template: `claude` | provisioning (only `claude` is automated) |
 | `provision.auto_update` | `true` | update Claude Code on every `start` ([provisioning](provisioning.md)) |
 | `provision.extra_packages[]` | — | provisioning (apt) |
-| `provision.post_install` | — | provisioning (script path relative to the yaml) |
+| `provision.post_install` | — | provisioning (script path relative to the yaml; refused if it's a symlink or outside the project) |
 
 `description:` fields are ignored. `validate_config` only runs in `setup`.
+
+**`aibox.yaml` is untrusted input.** It lives in the project, which the agent can write. Inside the VM it's read-only, but treat every path it names as hostile. See [host-protection](host-protection.md).
 
 ## The parser (`lib/config.sh`) and its rules
 
@@ -56,4 +61,4 @@ edits of the template text. If you change the template's commented lines, the pr
 
 `specs/contracts/config-schema.md` predates the rename. Its `vm-config.yaml` and `.vm-env` became
 `aibox.yaml` and `.aibox-env`. It also doesn't cover `github`, `allow_mcp_servers`,
-`post_install` or `auto_update`. This page is the current reference.
+`post_install`, `auto_update`, `claude` or `protect`. This page is the current reference.

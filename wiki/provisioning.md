@@ -22,7 +22,7 @@ allowlist.
    - **rust**: rustup for the *provisioning user*, not `agent`. **(unverified whether `agent` can use it)**
 4. Agents: `claude` → `sudo npm install -g @anthropic-ai/claude-code`. Failure is swallowed. Any other agent name just prints "manual installation required".
 5. `extra_packages` via apt.
-6. `post_install`: the file's **contents are inlined** into the script. The path is relative to the directory of `aibox.yaml`.
+6. `post_install`: the file's **contents are inlined** into the script. The path is relative to the directory of `aibox.yaml`. It is refused if it's a symlink or outside the project (`config_path_safe`), because otherwise an agent-edited `aibox.yaml` could copy any host file into the VM.
 
 Any failure exits 3 with "Provisioning failed".
 

@@ -15,8 +15,10 @@ limited. See `specs/research.md`.
 |-----------|----------|------|
 | Startup | ~2s | ~10–15s |
 | Host FS visible | **Yes, all of it.** aibox hides it with tmpfs | No. Only the project is mounted |
-| `~/.claude` bind mount / OAuth sync | Yes | No. Use an API key |
+| VM-local `~/.claude` copy + OAuth token | Yes | Yes **(untested)** |
+| `claude.share_history` | Yes | No |
 | `.claude.json` copy | Yes | Yes |
+| Host-run file protection | Yes | Yes |
 | `github.use_host_token` | Yes | No (warns) |
 | Env via `ORBENV` on exec | Yes | No **(gap)** |
 | `host.internal` for host services | Yes | Gateway fallback only |
