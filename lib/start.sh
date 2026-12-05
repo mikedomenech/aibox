@@ -69,6 +69,7 @@ cmd_start() {
 
     _secure_vm "${vm_name}" "${runtime}" "${config_file}" "${project_path}"
     _sync_claude_credentials "${vm_name}" "${runtime}"
+    _update_claude_code "${vm_name}" "${runtime}" "${config_file}"
     _inject_env_vars "${vm_name}" "${runtime}" "${config_file}"
     check_github_token "${config_file}"
 
@@ -171,6 +172,38 @@ _inject_env_vars() {
         local joined
         joined=$(printf '%s, ' "${names[@]}")
         log_check "Environment" "${joined%, }"
+    fi
+}
+
+# Keep Claude Code in the VM current. It's installed globally as root, so the
+# unprivileged agent can't modify (or auto-update) it — aibox does it on start.
+# Opt out with provision.auto_update: false
+_update_claude_code() {
+    local vm_name="$1" runtime="$2" config_file="$3"
+
+    parse_config_list "${config_file}" "provision" "agents" | grep -x claude >/dev/null || return 0
+    [[ "$(parse_config "${config_file}" "provision.auto_update" "true")" == "true" ]] || return 0
+
+    local current latest
+    current=$(vm_exec "${vm_name}" "${runtime}" claude --version 2>/dev/null | awk '{print $1}')
+    [[ -n "${current}" ]] || return 0  # not installed (e.g. npm missing) — setup already warned
+
+    latest=$(curl -s -m 5 https://registry.npmjs.org/@anthropic-ai/claude-code/latest 2>/dev/null |
+        grep -o '"version":"[^"]*"' | head -1 | cut -d'"' -f4 || true)
+    if [[ -z "${latest}" ]]; then
+        log_check "Claude Code" "${current} (couldn't check for updates)"
+        return 0
+    fi
+
+    if [[ "${current}" == "${latest}" ]]; then
+        log_check "Claude Code up to date" "${current}"
+        return 0
+    fi
+
+    if vm_exec "${vm_name}" "${runtime}" sudo npm install -g --silent "@anthropic-ai/claude-code@${latest}" >/dev/null 2>&1; then
+        log_check "Claude Code updated" "${current} → ${latest}"
+    else
+        log_warn "Claude Code ${current} is out of date (latest ${latest}); update failed"
     fi
 }
 
