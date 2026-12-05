@@ -192,6 +192,10 @@ Claude Code inside the VM can't open a browser or access the macOS Keychain, so 
 - OrbStack mounts the host filesystem (`/mnt/mac`, `/Users`, …) into every machine and re-creates those mounts on each boot. aibox hides them behind empty tmpfs overlays and re-applies (and verifies) them on every `start` and `exec`, so a VM that OrbStack restarted on its own is re-secured before any command runs. A process with root in the VM could still unmount them; the agent user has no sudo. Use Lima for stronger isolation.
 - Network rules use iptables inside the VM; resolved IPs are cached at setup time
 
+## Contributing
+
+Project knowledge (architecture, decisions, gotchas) lives in [`wiki/`](wiki/index.md) and is maintained alongside the code. Every change updates the relevant wiki pages; see [`CLAUDE.md`](CLAUDE.md). Check with `scripts/wiki-check.sh --branch`.
+
 ## License
 
 MIT

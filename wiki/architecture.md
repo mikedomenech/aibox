@@ -1,0 +1,77 @@
+---
+title: Architecture and code map
+sources: [bin/aibox, lib/common.sh, lib/config.sh, lib/start.sh, lib/setup.sh, lib/exec.sh, install.sh]
+updated: 2026-12-04
+---
+
+# Architecture and code map
+
+## Entry point
+
+`bin/aibox` sets `set -euo pipefail` and computes `AIBOX_DIR` and `LIB_DIR`. It sources
+`lib/common.sh` and then **lazily sources one command file** per subcommand
+(`init|setup|start|stop|teardown|status|exec`), calling `cmd_<name> "$@"`.
+
+`install.sh` copies `bin/aibox`, `lib/*.sh` and `templates/*` to `~/.aibox/` and rewrites
+`AIBOX_DIR=` in the copy with `sed -i ''`, which is BSD sed, so macOS only. It then symlinks
+`/usr/local/bin/aibox`. **The installed copy doesn't track the repo.** Re-run `./install.sh` after
+pulling changes, or run `bin/aibox` directly while developing.
+
+## Module graph
+
+```
+bin/aibox ── common.sh  (always)
+ ├─ init.sh
+ ├─ setup.sh ─┬ config.sh
+ │            └ start.sh ─┬ config.sh
+ │                        ├ network.sh ─ mcp.sh
+ │                        └ github.sh
+ ├─ start.sh  (as above)
+ ├─ exec.sh  ── config.sh, start.sh (for _secure_vm, github helpers)
+ ├─ status.sh ─ config.sh
+ ├─ stop.sh  ── config.sh
+ └─ teardown.sh ─ config.sh
+```
+
+`setup.sh` and `exec.sh` source `start.sh` to reuse `_secure_vm`, `_sync_claude_credentials` and
+`_inject_env_vars`. Keep those functions free of `cmd_start` assumptions.
+
+## What lives where
+
+| File | Responsibility |
+|------|----------------|
+| `lib/common.sh` | Logging/UI helpers (`log_*`, `log_vm_header`, `log_check`, `log_footer`), `get_vm_name`, `detect_runtime`, `vm_exists`/`vm_is_running`/`vm_exec`, `vm_health_check`, **`apply_fs_isolation`**, `check_fs_isolation`, `check_network_rules`, `AIBOX_HOST_MOUNTS`. |
+| `lib/config.sh` | Hand-rolled awk YAML reader. See [configuration](configuration.md). |
+| `lib/setup.sh` | `cmd_setup`, `_setup_orbstack`, `_setup_lima`, `_provision_vm`. See [provisioning](provisioning.md). |
+| `lib/start.sh` | `cmd_start`, **`_secure_vm`**, `_inject_env_vars`, `_sync_claude_credentials`, `_update_claude_code`. |
+| `lib/exec.sh` | `cmd_exec`, which runs re-secure checks, builds env and runs as `agent`, and `_check_claude_auth`. |
+| `lib/network.sh` | `DEFAULT_ALLOWED_HOSTS`, `_resolve_host`, `apply_network_rules`. |
+| `lib/mcp.sh` | `mcp_allow_enabled`, `mcp_server_hosts` (JXA JSON parsing via `osascript`). |
+| `lib/github.sh` | Token resolution and validation. |
+| `lib/status.sh`, `stop.sh`, `teardown.sh`, `init.sh` | Simple lifecycle commands. See [commands](commands.md). |
+
+## The central invariant: `_secure_vm`
+
+`_secure_vm` in `lib/start.sh` is the one place that makes a VM safe to use:
+
+1. OrbStack only: `apply_fs_isolation`, then `check_fs_isolation`, and **exit 3** if host files are still readable.
+2. `apply_network_rules`, then `check_network_rules`, and **exit 3** if the DROP rule is missing.
+3. Report the allowed MCP hosts.
+
+It is called from `setup`, from `start` (even if the VM is already running), and from `exec` when
+either check fails. The rule is **never run an agent command in an unsecured VM.** OrbStack can
+boot a machine on its own, and neither tmpfs overlays nor iptables rules survive a reboot. That is
+why `exec` re-checks before every command. See [decisions](decisions.md).
+
+## Common shape of a command
+
+Most `cmd_*` functions follow the same steps:
+parse flags, then `require_config`, `detect_runtime`, resolve `project_path`, `get_vm_name`, check
+VM state, and act. The VM name is `aibox-<basename of project dir>`, lowercased and sanitized. Two
+projects with the same directory name map to the **same VM**. See [gotchas](gotchas.md).
+
+## Output style
+
+`start` prints a header (`log_vm_header`), one `✓` line per step (`log_check`) and a footer with
+the elapsed time and the next command (`log_footer`). Warnings go to stderr. When stdout isn't a
+TTY, colors are turned off.

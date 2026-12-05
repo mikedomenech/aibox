@@ -1,0 +1,59 @@
+---
+title: Configuration (aibox.yaml)
+sources: [lib/config.sh, templates/aibox.yaml, lib/init.sh, specs/contracts/config-schema.md]
+updated: 2026-12-04
+---
+
+# Configuration: `aibox.yaml`
+
+Template: `templates/aibox.yaml`. `aibox init` copies it, optionally with a preset applied.
+
+## Keys actually read by code
+
+| Key | Default | Used by |
+|-----|---------|---------|
+| `runtime` | `auto` | all commands (`detect_runtime`) |
+| `project_path` | `.` | all commands; VM name + mount source |
+| `resources.cpu` / `memory` / `disk` | 4 / 4096 / 20 | validated (1–8, 512–16384, 5–100); **applied only on Lima** |
+| `network.allow_defaults` | `true` | [network-isolation](network-isolation.md) |
+| `network.allow_mcp_servers` | `false` if absent (template sets `true`) | [mcp-servers](mcp-servers.md) |
+| `network.allow[]` (`host`, `port`) | — | network rules, status |
+| `network.host_services[]` (`port`) | — | network rules, status |
+| `env.pass_through[]`, `env.static{}` | — | [environment-variables](environment-variables.md) |
+| `env_file` | `.aibox-env` | env, auth check, github |
+| `github.use_host_token` | `false` | [github-access](github-access.md) |
+| `provision.languages.node/python/go/rust` | template: node 22 | [provisioning](provisioning.md) |
+| `provision.agents[]` | template: `claude` | provisioning (only `claude` is automated) |
+| `provision.auto_update` | `true` | update Claude Code on every `start` ([provisioning](provisioning.md)) |
+| `provision.extra_packages[]` | — | provisioning (apt) |
+| `provision.post_install` | — | provisioning (script path relative to the yaml) |
+
+`description:` fields are ignored. `validate_config` only runs in `setup`.
+
+## The parser (`lib/config.sh`) and its rules
+
+This is not a real YAML parser. It is awk line-matching. Configs must follow these rules:
+
+- Top-level keys start at **column 0 and are lowercase** (`/^[a-z]/`).
+- Children are indented **exactly 2 spaces**, grandchildren exactly 4. Tabs and other indent widths are silently ignored.
+- `parse_config` supports at most 3 levels (`a.b.c`). Lists use `- item` at the expected indent.
+- Inline comments are stripped, and surrounding quotes are removed.
+- No flow syntax (`[a, b]`, `{k: v}`), no anchors, no multi-line strings.
+- `parse_network_rules` pairs a `host:` with the **next** `port:` line, so keep the order host, then port.
+- `env.static` keys must start with an uppercase letter.
+
+If you add a key: pick the narrowest existing helper (`parse_config`, `parse_config_list` or a
+bespoke awk), add the key to the template, the README and this table, and add a bats test in
+`tests/test_setup.bats` or nearby.
+
+## Presets (`aibox init --preset`)
+
+`node` (template as is), `python` (comment out node, enable python 3.12), `go`, `rust` (+8 GB
+memory) and `fullstack` (node + python, 8 GB). These are implemented as `sed -i ''` (BSD sed)
+edits of the template text. If you change the template's commented lines, the presets break.
+
+## Spec drift
+
+`specs/contracts/config-schema.md` predates the rename. Its `vm-config.yaml` and `.vm-env` became
+`aibox.yaml` and `.aibox-env`. It also doesn't cover `github`, `allow_mcp_servers`,
+`post_install` or `auto_update`. This page is the current reference.
