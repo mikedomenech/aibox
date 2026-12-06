@@ -1,7 +1,7 @@
 ---
 title: Network isolation
 sources: [lib/network.sh, lib/mcp.sh, lib/common.sh, tests/test_network.bats, tests/test_mcp.bats, tests/test_protect.bats]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Network isolation

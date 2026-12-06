@@ -88,3 +88,22 @@ teardown() {
     grep -q 'ip6tables -A OUTPUT -p udp -j REJECT' rules.txt
     bash -n rules.txt
 }
+
+@test "history folder is outside ~/.claude, seeded once from /workspace sessions" {
+    # shellcheck source=../lib/start.sh
+    source "${LIB_DIR}/start.sh"
+    HOME="${TEST_PROJECT_DIR}/home"
+    mkdir -p "${HOME}/.claude/projects/-workspace/memory" "${HOME}/.claude/projects/-Users-me-other"
+    echo note > "${HOME}/.claude/projects/-workspace/memory/MEMORY.md"
+
+    prepare_history_dir aibox-w-1
+    [ "${AIBOX_HISTORY_DIR}" = "${HOME}/.aibox-data/history/aibox-w-1" ]
+    [ -f "${AIBOX_HISTORY_DIR}/-workspace/memory/MEMORY.md" ]
+    [ ! -e "${AIBOX_HISTORY_DIR}/-Users-me-other" ]
+
+    # Not re-seeded: later host changes don't overwrite VM history
+    echo changed > "${HOME}/.claude/projects/-workspace/memory/MEMORY.md"
+    prepare_history_dir aibox-w-1
+    [ "$(cat "${AIBOX_HISTORY_DIR}/-workspace/memory/MEMORY.md")" = note ]
+}
+

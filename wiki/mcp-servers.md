@@ -1,7 +1,7 @@
 ---
 title: MCP servers
 sources: [lib/mcp.sh, lib/network.sh, lib/start.sh, tests/test_mcp.bats]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # MCP servers inside the VM

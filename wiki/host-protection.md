@@ -1,7 +1,7 @@
 ---
 title: Protecting the host from agent-written code
 sources: [lib/protect.sh, lib/config.sh, lib/exec.sh, lib/start.sh, tests/test_protect.bats, tests/test_isolation.bats]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Protecting the host from agent-written code
@@ -16,7 +16,7 @@ aibox's own source, `.git/config`, `.aibox-env` and the host's `~/.claude/settin
 
 | Vector | How it reaches the host | Defense |
 |--------|-------------------------|---------|
-| Host `~/.claude` (settings hooks, plugins, commands) | Claude Code on the host runs hooks as you | The VM gets a **one-way copy**. See [authentication](authentication.md) and [filesystem-isolation](filesystem-isolation.md) |
+| Host `~/.claude` (settings hooks, plugins, commands, history and memory) | Claude Code on the host runs hooks as you and reads memory | The VM gets a **one-way copy** of config. Its history goes to `~/.aibox-data/history/<vm>`, which the host never reads. See [authentication](authentication.md) and [filesystem-isolation](filesystem-isolation.md) |
 | `.git/config` (`core.fsmonitor`, `core.hooksPath`, aliases), `.git/hooks` | git on the host | Read-only in the VM |
 | `core.hooksPath` dir in the worktree (husky) | git on the host | Read-only in the VM |
 | `.claude/settings*.json`, `.mcp.json` in projects | Claude Code on the host runs hooks and stdio MCP commands | Read-only in the VM (`protect.claude_settings`) |

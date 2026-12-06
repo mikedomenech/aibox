@@ -1,7 +1,7 @@
 ---
 title: GitHub access
 sources: [lib/github.sh, lib/exec.sh, lib/start.sh, lib/setup.sh, tests/test_github.bats]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # GitHub access for the agent

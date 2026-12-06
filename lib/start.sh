@@ -87,9 +87,25 @@ _secure_vm() {
     warn_if_aibox_in_project "${project_path}"
 
     if [[ "${runtime}" == "orbstack" ]]; then
-        local share_history
-        share_history=$(parse_config "${config_file}" "claude.share_history" "false")
-        apply_fs_isolation "${vm_name}" "${project_path}" "${share_history}" >/dev/null 2>&1 || true
+        local history_src
+        if [[ "$(parse_config "${config_file}" "claude.share_history" "false")" == "true" ]]; then
+            history_src="${HOME}/.claude/projects"
+        else
+            prepare_history_dir "${vm_name}"
+            history_src="${AIBOX_HISTORY_DIR}"
+        fi
+        local rc=0
+        apply_fs_isolation "${vm_name}" "${project_path}" "${history_src}" >/dev/null 2>&1 || rc=$?
+        if [[ "${rc}" -eq 42 ]]; then
+            # Host is already hidden, so the history folder can't be attached in place
+            log_warn "Restarting the VM once to attach the history folder (sessions running in it will end)..."
+            { orb stop "${vm_name}" && orb start "${vm_name}"; } >/dev/null 2>&1 &&
+                vm_health_check "${vm_name}" "${runtime}" || {
+                log_error "VM restart failed. Run: aibox stop && aibox start"
+                exit 3
+            }
+            apply_fs_isolation "${vm_name}" "${project_path}" "${history_src}" >/dev/null 2>&1 || true
+        fi
         if ! check_fs_isolation "${vm_name}" "${runtime}"; then
             log_error "Filesystem isolation failed: the agent can still read host files."
             log_error "Try: aibox teardown && aibox setup"
@@ -223,6 +239,29 @@ _update_claude_code() {
         log_check "Claude Code updated" "${current} → ${latest}"
     else
         log_warn "Claude Code ${current} is out of date (latest ${latest}); update failed"
+    fi
+}
+
+# Persistent conversation history for a VM, on the host but outside ~/.claude, so Claude
+# on the host never reads what the agent writes there. Sets AIBOX_HISTORY_DIR.
+# Created on first use and seeded with the host's existing history for /workspace paths
+# (from before history moved here: the VM's cwd is /workspace/…, so its sessions are in
+# ~/.claude/projects/-workspace*). Survives aibox teardown.
+prepare_history_dir() {
+    local vm_name="$1"
+    AIBOX_HISTORY_DIR="${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/history/${vm_name}"
+    [[ -d "${AIBOX_HISTORY_DIR}" ]] && return 0
+
+    mkdir -p "${AIBOX_HISTORY_DIR}" && chmod 700 "${AIBOX_HISTORY_DIR}"
+    local d copied=0
+    for d in "${HOME}"/.claude/projects/-workspace*; do
+        [[ -d "${d}" ]] || continue
+        cp -Rp "${d}" "${AIBOX_HISTORY_DIR}/" && copied=$((copied + 1))
+    done
+    if [[ "${copied}" -gt 0 ]]; then
+        local shown="${AIBOX_HISTORY_DIR}"
+        [[ "${shown}" == "${HOME}"/* ]] && shown="~/${shown#"${HOME}"/}"
+        log_check "History copied" "${copied} project(s) → ${shown}"
     fi
 }
 

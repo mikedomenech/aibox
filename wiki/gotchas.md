@@ -1,7 +1,7 @@
 ---
 title: Gotchas and known issues
 sources: [lib/common.sh, lib/network.sh, lib/start.sh, lib/config.sh, lib/exec.sh, lib/protect.sh, install.sh]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Gotchas and known issues
@@ -21,7 +21,9 @@ is fixed. The fixed list at the bottom keeps the history.
 
 - **The VM name is `aibox-<dir>-<8 hex>`**, where the hex is a `cksum` of the absolute path. Moving or renaming the project directory means a new VM, so run `setup` again. VMs created by older versions without the suffix keep being used (`get_vm_name` with a runtime argument). `teardown` then `setup` migrates them.
 - **git commands that write `.git/config` fail inside the VM** (`push -u`, `remote add`, tracking branches). That's from `protect.git`.
-- **VM-side changes to Claude config don't stick.** `~/.claude` in the VM is re-copied from the host on every `start`.
+- **VM-side changes to Claude config don't stick.** `~/.claude` in the VM is re-copied from the host on every `start`. History and memory are the exception: they persist in `~/.aibox-data/history/<vm>`.
+- **The first `start` after upgrading restarts a running VM** to attach the history folder. Run it from the Mac, not from a session inside the VM.
+- **The history folder is keyed by VM name.** A new VM name (the project moved, or a legacy name replaced by the hashed one) starts a new folder, seeded from the host's `-workspace*` history. Copy the old folder over to keep VM-era sessions.
 - **`exec --config` must come before the command.** `aibox exec ls --config x` passes `--config` to `ls`.
 - **Network IPs are resolved on the host at `start`.** If a CDN IP rotates mid-session, connections fail until the next `aibox start`. Only A records are used, so allowlisted hosts are reachable over IPv4 only.
 - **`env.static` doesn't reach non-login `exec` commands** on OrbStack **(unverified)**. See [environment-variables](environment-variables.md).

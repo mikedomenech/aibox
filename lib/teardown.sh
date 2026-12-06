@@ -80,4 +80,8 @@ cmd_teardown() {
     esac
 
     log_success "VM '${vm_name}' destroyed. Project files preserved on host."
+    local history_dir="${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/history/${vm_name}"
+    if [[ -d "${history_dir}" ]]; then
+        log_info "Conversation history kept at ${history_dir} (reused by the next setup; delete it to start fresh)"
+    fi
 }

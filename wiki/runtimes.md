@@ -1,7 +1,7 @@
 ---
 title: VM runtimes (OrbStack vs Lima)
 sources: [lib/common.sh, lib/setup.sh, specs/research.md]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # VM runtimes: OrbStack vs Lima
@@ -16,6 +16,7 @@ limited. See `specs/research.md`.
 | Startup | ~2s | ~10–15s |
 | Host FS visible | **Yes, all of it.** aibox hides it with tmpfs | No. Only the project is mounted |
 | VM-local `~/.claude` copy + OAuth token | Yes | Yes **(untested)** |
+| History survives teardown (`~/.aibox-data/history/<vm>`) | Yes | No (VM disk only) |
 | `claude.share_history` | Yes | No |
 | `.claude.json` copy | Yes | Yes |
 | Host-run file protection | Yes | Yes |

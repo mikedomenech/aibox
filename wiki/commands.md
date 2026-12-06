@@ -1,7 +1,7 @@
 ---
 title: Commands
 sources: [bin/aibox, lib/init.sh, lib/setup.sh, lib/start.sh, lib/stop.sh, lib/teardown.sh, lib/status.sh, lib/exec.sh, specs/contracts/cli-commands.md]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Commands
@@ -17,11 +17,11 @@ runtime, `project_path` and the VM name the same way. See [architecture](archite
 | `exec` | `--config` (**must be first**), then the command | Requires a running VM. Re-secures it if a check fails, **re-protects host-run files every time**, runs the Claude auth preflight, and runs the command as `agent` in `/workspace` with env scoped to `orb` | the command's own code · 1 not running · 3 VM died mid-command or protection failed |
 | `status` | `--json`, `--config` | Status (running, stopped or unresponsive), resources, network rules from config, env var **names** | 1 VM missing |
 | `stop` | `--force`, `--config` | `orb stop` / `limactl stop` | 1 not running |
-| `teardown` | `--yes/-y`, `--config` | Confirms, force-stops, deletes the VM. Host files are untouched | 1 missing/failed · 2 cancelled |
+| `teardown` | `--yes/-y`, `--config` | Confirms, force-stops, deletes the VM. Host files are untouched, and so is the history folder (`~/.aibox-data/history/<vm>`, path printed) | 1 missing/failed · 2 cancelled |
 
 ## Notes
 
-- Running `start` on an already-running VM is normal and useful. It re-secures the VM and re-syncs credentials.
+- Running `start` on an already-running VM is normal and useful. It re-secures the VM and re-syncs credentials. The one exception: the first `start` after upgrading from a version that shared `~/.claude` **restarts the VM once** to attach the history folder, which ends sessions running in it.
 - `status` shows the network *config*, not live iptables, and doesn't list defaults or MCP hosts individually. `--json` includes name, status, runtime, project and resources only.
 - `stop` exits 1 when the VM is already stopped, so scripts should use `|| true`.
 - `specs/contracts/cli-commands.md` describes an earlier design. Its exit codes for start "2 already running" and stop timeouts don't match the code. This page is the current reference.

@@ -144,10 +144,9 @@ _setup_orbstack() {
         exit 3
     }
 
-    apply_fs_isolation "${vm_name}" "${project_path}" 2>&1 || {
-        log_error "Failed to set up filesystem isolation"
-        exit 3
-    }
+    # Isolation itself (hiding the host, binding /workspace and the history folder) is
+    # applied by _secure_vm right after provisioning. The agent user runs nothing before
+    # then, and doing it here would hide the host before the history folder is attached.
     orb run -m "${vm_name}" sudo chown agent:agent /workspace 2>/dev/null || true
 }
 

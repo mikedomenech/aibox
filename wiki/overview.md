@@ -1,7 +1,7 @@
 ---
 title: Overview
 sources: [README.md, bin/aibox, specs/spec.md]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # aibox overview
@@ -13,7 +13,7 @@ Mac. It creates one Linux VM per project. The VM has:
 - **Default-deny outbound network** with a host allowlist enforced by iptables in the VM. See [network-isolation](network-isolation.md).
 - **An unprivileged `agent` user** with no sudo. Every `aibox exec` command runs as this user.
 - **Read-only host-run files**: `.git/config`/hooks, project Claude settings and aibox's own config can't be changed from the VM, so the agent can't plant code that your Mac runs later. See [host-protection](host-protection.md).
-- **Credentials passed in deliberately**: Claude OAuth copied from the macOS Keychain into the VM only (with a one-way copy of your Claude config), an optional GitHub token, and only the env vars you list. See [authentication](authentication.md), [github-access](github-access.md) and [environment-variables](environment-variables.md).
+- **Credentials passed in deliberately**: Claude OAuth copied from the macOS Keychain into the VM only (with a one-way copy of your Claude config; VM history and memory are kept in `~/.aibox-data/history/<vm>`), an optional GitHub token, and only the env vars you list. See [authentication](authentication.md), [github-access](github-access.md) and [environment-variables](environment-variables.md).
 
 It is a set of plain Bash scripts with no dependencies beyond a VM runtime: OrbStack (preferred) or
 Lima. See [runtimes](runtimes.md).

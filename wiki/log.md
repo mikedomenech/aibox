@@ -1,13 +1,19 @@
 ---
 title: Wiki log
 sources: []
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Wiki log
 
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
+
+## 2026-12-06: persistent VM history
+
+- Code: `prepare_history_dir` (start.sh), the history bind with exit-42 restart in `apply_fs_isolation`/`_secure_vm`, setup no longer isolates before provisioning, teardown keeps and prints the history folder, plus a test in `test_protect.bats`.
+- Pages: [filesystem-isolation](filesystem-isolation.md), [authentication](authentication.md), [configuration](configuration.md), [security-model](security-model.md), [commands](commands.md), [gotchas](gotchas.md), [decisions](decisions.md), [testing](testing.md), [architecture](architecture.md), [runtimes](runtimes.md), [overview](overview.md), [host-protection](host-protection.md), [provisioning](provisioning.md). README and template updated.
+- Reviewed, no change: [environment-variables](environment-variables.md), [github-access](github-access.md), [mcp-servers](mcp-servers.md), [network-isolation](network-isolation.md).
 
 ## 2026-12-06: SSH agent forwarding checked
 

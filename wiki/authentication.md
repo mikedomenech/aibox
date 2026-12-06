@@ -1,7 +1,7 @@
 ---
 title: Claude authentication and config in the VM
 sources: [lib/start.sh, lib/exec.sh, lib/init.sh]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Claude authentication and config in the VM
@@ -29,7 +29,8 @@ Lima now gets the OAuth token too, because nothing depends on a shared `~/.claud
 ### History
 
 - PR #11: on a cold start the sync used to be called without a VM name, which ran `orb run -m ""` against OrbStack's default machine. Always pass `vm_name` and `runtime`.
-- 2026-12-04: the host `~/.claude` stopped being bind-mounted, the token stopped being written to the host, and the config became a one-way copy. Optional `claude.share_history` shares only `projects/`.
+- 2026-12-04: the host `~/.claude` stopped being bind-mounted, the token stopped being written to the host, and the config became a one-way copy.
+- 2026-12-06: history (`projects/`) is bound from `~/.aibox-data/history/<vm>` so `/resume` and memory survive teardown. See [filesystem-isolation](filesystem-isolation.md).
 
 ## Diagnostics: `_check_claude_auth` (in `lib/exec.sh`)
 

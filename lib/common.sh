@@ -232,16 +232,21 @@ vm_health_check() {
 # sync_claude_config on start. It is NOT the host's ~/.claude: a writable host ~/.claude
 # would let the agent add hooks to your host settings.json, which run on your Mac the
 # next time you use Claude Code there. Older aibox versions bind-mounted it; that mount
-# and its fstab line are removed here. With share_history=true only ~/.claude/projects
-# (conversation history) is shared with the host.
+# and its fstab line are removed here.
 #
-# Order matters: bind the project (and history) out of /mnt/mac BEFORE hiding /mnt/mac.
+# history_src (host path, optional) is bind-mounted read-write as ~/.claude/projects so
+# conversation history (/resume) survives teardown. By default it is
+# ~/.aibox-data/history/<vm>, a folder Claude on the host never reads (see
+# prepare_history_dir).
+#
+# Order matters: bind the project and history out of /mnt/mac BEFORE hiding /mnt/mac.
+# If the history bind is missing or changed but /mnt/mac is already hidden (VM was
+# secured before), the host path is unreachable: exit 42, and the caller restarts the VM.
 apply_fs_isolation() {
-    local vm_name="$1" project_path="$2" share_history="${3:-false}"
+    local vm_name="$1" project_path="$2" history_src="${3:-}"
     local host_user
     host_user="$(id -un)"
     local host_mounts="${AIBOX_HOST_MOUNTS[*]}"
-    local host_claude="/mnt/mac/Users/${host_user}/.claude"
 
     orb run -m "${vm_name}" sudo bash -c "
         set -e
@@ -255,17 +260,33 @@ apply_fs_isolation() {
             mount --bind '/mnt/mac${project_path}' /workspace
         fi
 
-        # VM-local ~/.claude: unmount any host bind (history first, then the whole dir)
-        if mountpoint -q /home/agent/.claude/projects && [ '${share_history}' != true ]; then
+        # VM-local ~/.claude: unmount the old bind of the whole host dir
+        if mountpoint -q /home/agent/.claude && ! mountpoint -q /home/agent/.claude/projects; then
+            umount -l /home/agent/.claude
+        elif mountpoint -q /home/agent/.claude; then
             umount -l /home/agent/.claude/projects
-        fi
-        if mountpoint -q /home/agent/.claude; then
             umount -l /home/agent/.claude
         fi
         install -d -o agent -g agent -m 700 /home/agent/.claude
-        if [ '${share_history}' = true ] && [ -d '${host_claude}/projects' ]; then
-            install -d -o agent -g agent -m 700 /home/agent/.claude/projects
-            mountpoint -q /home/agent/.claude/projects || mount --bind '${host_claude}/projects' /home/agent/.claude/projects
+
+        # History: bind history_src as ~/.claude/projects (marker records the source)
+        hist_dir=/home/agent/.claude/projects
+        hist_marker=/var/lib/aibox/history-src
+        hist_want='${history_src}'
+        hist_have=\$(cat \"\${hist_marker}\" 2>/dev/null || true)
+        if [ -n \"\${hist_want}\" ]; then
+            if ! mountpoint -q \"\${hist_dir}\" || [ \"\${hist_have}\" != \"\${hist_want}\" ]; then
+                top=\$(findmnt -n -o FSTYPE --mountpoint /mnt/mac 2>/dev/null | tail -1)
+                if [ \"\${top}\" = tmpfs ]; then exit 42; fi
+                if mountpoint -q \"\${hist_dir}\"; then umount -l \"\${hist_dir}\"; fi
+                install -d -o agent -g agent -m 700 \"\${hist_dir}\"
+                mount --bind \"/mnt/mac\${hist_want}\" \"\${hist_dir}\"
+                install -d -m 700 /var/lib/aibox
+                echo \"\${hist_want}\" > \"\${hist_marker}\"
+            fi
+        elif mountpoint -q \"\${hist_dir}\"; then
+            umount -l \"\${hist_dir}\"
+            rm -f \"\${hist_marker}\"
         fi
 
         # Hide every host mount behind an empty, mode-000 tmpfs (unless it already is)

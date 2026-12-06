@@ -57,9 +57,10 @@ env:
 
 # Claude Code config. The VM gets its own copy of ~/.claude (settings, plugins, commands),
 # refreshed on every start. Nothing the agent changes there reaches your Mac.
-# share_history: also share conversation history (~/.claude/projects) with the host, so
-# you can --resume VM sessions on the Mac. The agent can then write there, including the
-# auto-memory files that Claude sessions on your Mac read. OrbStack only.
+# Conversation history (/resume) and memory are kept in ~/.aibox-data/history/<vm> on your
+# Mac, a folder Claude on the Mac never reads, so they survive teardown (OrbStack).
+# share_history: use the Mac's own ~/.claude/projects instead. The agent can then write
+# the transcripts and memory files that Claude sessions on your Mac read.
 # claude:
 #   share_history: false
 

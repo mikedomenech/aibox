@@ -160,11 +160,13 @@ aibox handles this automatically:
 
 Run `aibox start` again if the token expires. You can also set `ANTHROPIC_API_KEY` via environment pass-through or `.aibox-env` instead. With Lima the OAuth copy is untested.
 
-To `--resume` VM sessions on your Mac, share conversation history (OrbStack only):
+**Conversation history (`/resume`) and memory** from the VM are kept on your Mac in `~/.aibox-data/history/<vm>/` (OrbStack). Claude on your Mac never reads that folder, so the agent writing there can't affect host sessions. It survives `aibox teardown`. The first `start` copies in your existing history for `/workspace` paths; if the VM is already running, aibox restarts it once to attach the folder. With Lima, history lives on the VM's disk and is lost on teardown.
+
+To use your Mac's own `~/.claude/projects` instead (OrbStack only):
 
 ```yaml
 claude:
-  share_history: true   # the agent can then write ~/.claude/projects, incl. memory files host sessions read
+  share_history: true   # the agent can then write transcripts and memory that host sessions read
 ```
 
 ### GitHub

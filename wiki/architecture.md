@@ -1,7 +1,7 @@
 ---
 title: Architecture and code map
 sources: [bin/aibox, lib/common.sh, lib/config.sh, lib/start.sh, lib/setup.sh, lib/exec.sh, lib/protect.sh, install.sh]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Architecture and code map
@@ -44,7 +44,7 @@ bin/aibox ── common.sh  (always)
 | `lib/common.sh` | Logging/UI helpers (`log_*`, `log_vm_header`, `log_check`, `log_footer`), `get_vm_name`, `detect_runtime`, `vm_exists`/`vm_is_running`/`vm_exec`, `vm_health_check`, **`apply_fs_isolation`**, `check_fs_isolation`, `check_network_rules`, `AIBOX_HOST_MOUNTS`. |
 | `lib/config.sh` | Hand-rolled awk YAML reader ([configuration](configuration.md)), plus the untrusted-input checks `config_path_safe`, `config_env_file` and `env_name_allowed` ([host-protection](host-protection.md)). |
 | `lib/setup.sh` | `cmd_setup`, `_setup_orbstack`, `_setup_lima`, `_provision_vm`. See [provisioning](provisioning.md). |
-| `lib/start.sh` | `cmd_start`, **`_secure_vm`**, `_inject_env_vars`, `_sync_claude_credentials` (with `sync_claude_config` and `_write_vm_claude_credentials`), `_update_claude_code`. |
+| `lib/start.sh` | `cmd_start`, **`_secure_vm`**, `prepare_history_dir`, `_inject_env_vars`, `_sync_claude_credentials` (with `sync_claude_config` and `_write_vm_claude_credentials`), `_update_claude_code`. |
 | `lib/protect.sh` | `apply_project_protection` (read-only `.git`/config files in the VM) and `warn_if_aibox_in_project`. See [host-protection](host-protection.md). |
 | `lib/exec.sh` | `cmd_exec`, which runs re-secure checks, re-protects host-run files, builds a scoped env and runs as `agent`, and `_check_claude_auth`. |
 | `lib/network.sh` | `DEFAULT_ALLOWED_HOSTS`, `_resolve_host`, `apply_network_rules`. |
@@ -57,7 +57,7 @@ bin/aibox ── common.sh  (always)
 `_secure_vm` in `lib/start.sh` is the one place that makes a VM safe to use:
 
 1. `warn_if_aibox_in_project`.
-2. OrbStack only: `apply_fs_isolation` (with `claude.share_history`), then `check_fs_isolation`, and **exit 3** if host files are readable or `~/.claude` is the host's.
+2. OrbStack only: pick the history folder (`prepare_history_dir`, or the host's `~/.claude/projects` with `claude.share_history`), then `apply_fs_isolation`. If that exits 42 (the host is already hidden, so history can't be attached), restart the VM once and re-apply. Then `check_fs_isolation`, and **exit 3** if host files are readable or `~/.claude` is the host's.
 3. `apply_project_protection`, and **exit 3** if any host-run file is still writable by `agent`.
 4. `apply_network_rules`, then `check_network_rules`, and **exit 3** if the IPv4 DROP or IPv6 REJECT rules are missing.
 5. Report the allowed MCP hosts.

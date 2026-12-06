@@ -1,7 +1,7 @@
 ---
 title: Configuration (aibox.yaml)
 sources: [lib/config.sh, lib/protect.sh, templates/aibox.yaml, lib/init.sh, specs/contracts/config-schema.md]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Configuration: `aibox.yaml`
@@ -21,7 +21,7 @@ Template: `templates/aibox.yaml`. `aibox init` copies it, optionally with a pres
 | `network.host_services[]` (`port`) | — | network rules, status |
 | `env.pass_through[]`, `env.static{}` | — | [environment-variables](environment-variables.md) |
 | `env_file` | `.aibox-env` | env, auth check, github. Refused if it's a symlink or outside the project (`config_env_file`) |
-| `claude.share_history` | `false` | share host `~/.claude/projects` with the VM (OrbStack). See [authentication](authentication.md) |
+| `claude.share_history` | `false` | use the host's own `~/.claude/projects` for history instead of `~/.aibox-data/history/<vm>` (OrbStack). See [filesystem-isolation](filesystem-isolation.md) |
 | `protect.git` | `true` | `.git/config` and hooks read-only in the VM. See [host-protection](host-protection.md) |
 | `protect.claude_settings` | `true` | `.claude/settings*.json` and `.mcp.json` read-only in the VM |
 | `github.use_host_token` | `false` | [github-access](github-access.md) |

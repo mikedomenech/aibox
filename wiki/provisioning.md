@@ -1,15 +1,16 @@
 ---
 title: Provisioning
 sources: [lib/setup.sh, lib/start.sh, templates/aibox.yaml, tests/test_setup.bats]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Provisioning (`_provision_vm`)
 
 `setup` builds one Bash script on the host and pipes it into `vm_exec … bash`. It runs as the
 runtime's default user, with `sudo` where needed. **Provisioning runs before `_secure_vm`**, so it
-has unrestricted network access. Anything installed later from inside the VM must be on the
-allowlist.
+has unrestricted network access, and on OrbStack the host isn't hidden yet (`_setup_orbstack` no
+longer isolates early). Only the default user runs during this phase; `agent` runs nothing until
+`_secure_vm` has finished. Anything installed later from inside the VM must be on the allowlist.
 
 ## Steps, in order
 

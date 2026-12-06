@@ -1,7 +1,7 @@
 ---
 title: Security model
 sources: [lib/common.sh, lib/setup.sh, lib/start.sh, lib/exec.sh, lib/network.sh, lib/protect.sh, README.md]
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 # Security model
@@ -29,7 +29,8 @@ in the VM.
 
 - The project directory (read-write, minus the protected files).
 - A **copy** of `~/.claude` config and `~/.claude.json` (mode 600 in the VM). **The agent can read your Claude OAuth token** (it needs it) and any secrets in those config files, such as MCP headers.
-- With `claude.share_history: true`, the host's `~/.claude/projects` (read-write). The agent can then edit transcripts and auto-memory that Claude sessions on your Mac read, which is a prompt-injection path. It's off by default.
+- `~/.aibox-data/history/<vm>` (read-write, OrbStack), the VM's conversation history and memory. The host never reads it.
+- With `claude.share_history: true`, the host's `~/.claude/projects` instead. The agent can then edit transcripts and auto-memory that Claude sessions on your Mac read, which is a prompt-injection path. It's off by default.
 - A GitHub token, if configured. Scope it. See [github-access](github-access.md).
 - DNS to any resolver.
 
