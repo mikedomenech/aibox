@@ -9,6 +9,10 @@ updated: 2026-12-04
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
 
+## 2026-12-06: SSH agent forwarding checked
+
+- Found that OrbStack forwards the host SSH agent socket into the VM. `agent` can't open it (`ssh-add -l` gives Permission denied). Recorded in [security-model](security-model.md). No code change.
+
 ## 2026-12-04: host-escape hardening and gotcha fixes (fix/security-gotchas)
 
 - Code: VM-local `~/.claude` (one-way config copy, token only in the VM, `claude.share_history` opt-in). New `lib/protect.sh` (read-only `.git`/config files in the VM on every start and exec). Untrusted-input checks in `lib/config.sh`. Env scoped to `orb` in exec. IPv6 default-deny. Path-hashed VM names with exact lookups. Deleted `templates/network-defaults.yaml`. New `tests/test_protect.bats` and VM tests in `test_isolation.bats`.
