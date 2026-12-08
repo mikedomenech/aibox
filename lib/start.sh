@@ -7,6 +7,8 @@ source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/network.sh"
 # shellcheck source=github.sh
 source "${LIB_DIR}/github.sh"
+# shellcheck source=protect.sh
+source "${LIB_DIR}/protect.sh"
 
 cmd_start() {
     local config_file="aibox.yaml"
@@ -38,7 +40,7 @@ cmd_start() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     # Check VM exists
     if ! vm_exists "${vm_name}" "${runtime}"; then
@@ -82,8 +84,28 @@ cmd_start() {
 _secure_vm() {
     local vm_name="$1" runtime="$2" config_file="$3" project_path="$4"
 
+    warn_if_aibox_in_project "${project_path}"
+
     if [[ "${runtime}" == "orbstack" ]]; then
-        apply_fs_isolation "${vm_name}" "${project_path}" >/dev/null 2>&1 || true
+        local history_src
+        if [[ "$(parse_config "${config_file}" "claude.share_history" "false")" == "true" ]]; then
+            history_src="${HOME}/.claude/projects"
+        else
+            prepare_history_dir "${vm_name}"
+            history_src="${AIBOX_HISTORY_DIR}"
+        fi
+        local rc=0
+        apply_fs_isolation "${vm_name}" "${project_path}" "${history_src}" >/dev/null 2>&1 || rc=$?
+        if [[ "${rc}" -eq 42 ]]; then
+            # Host is already hidden, so the history folder can't be attached in place
+            log_warn "Restarting the VM once to attach the history folder (sessions running in it will end)..."
+            { orb stop "${vm_name}" && orb start "${vm_name}"; } >/dev/null 2>&1 &&
+                vm_health_check "${vm_name}" "${runtime}" || {
+                log_error "VM restart failed. Run: aibox stop && aibox start"
+                exit 3
+            }
+            apply_fs_isolation "${vm_name}" "${project_path}" "${history_src}" >/dev/null 2>&1 || true
+        fi
         if ! check_fs_isolation "${vm_name}" "${runtime}"; then
             log_error "Filesystem isolation failed: the agent can still read host files."
             log_error "Try: aibox teardown && aibox setup"
@@ -91,6 +113,15 @@ _secure_vm() {
         fi
         log_check "Filesystem isolated" "host files hidden"
     fi
+
+    local protected
+    if ! protected=$(apply_project_protection "${vm_name}" "${runtime}" "${config_file}" "${project_path}"); then
+        log_error "Could not make .git and aibox config read-only inside the VM."
+        log_error "The agent could plant code that runs on your Mac. Try: aibox teardown && aibox setup"
+        exit 3
+    fi
+    local repos="${protected#repos=}"; repos="${repos%% *}"
+    log_check "Host-run files protected" "${repos} git repo(s), aibox config read-only in the VM"
 
     apply_network_rules "${vm_name}" "${runtime}" "${config_file}" >/dev/null
     if ! check_network_rules "${vm_name}" "${runtime}"; then
@@ -145,13 +176,17 @@ _inject_env_vars() {
 
     # Load from .aibox-env file
     local env_file
-    env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
-    if [[ -f "${env_file}" ]]; then
+    env_file=$(config_env_file "${config_file}")
+    if [[ -n "${env_file}" && -f "${env_file}" ]]; then
         local env_file_vars
         env_file_vars=$(load_env_file "${env_file}")
         while IFS= read -r kv; do
             [[ -z "${kv}" ]] && continue
             local key="${kv%%=*}"
+            if [[ "${kv}" != *=* ]] || ! env_name_allowed "${key}"; then
+                log_warn "Skipping variable '${key}' in ${env_file}: invalid or not allowed"
+                continue
+            fi
             # With use_host_token, the host token is injected at exec time instead
             if [[ "${key}" == "GH_TOKEN" || "${key}" == "GITHUB_TOKEN" ]] && github_use_host_token "${config_file}"; then
                 continue
@@ -207,12 +242,74 @@ _update_claude_code() {
     fi
 }
 
+# Persistent conversation history for a VM, on the host but outside ~/.claude, so Claude
+# on the host never reads what the agent writes there. Sets AIBOX_HISTORY_DIR.
+# Created on first use and seeded with the host's existing history for /workspace paths
+# (from before history moved here: the VM's cwd is /workspace/…, so its sessions are in
+# ~/.claude/projects/-workspace*). Survives aibox teardown.
+prepare_history_dir() {
+    local vm_name="$1"
+    AIBOX_HISTORY_DIR="${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/history/${vm_name}"
+    [[ -d "${AIBOX_HISTORY_DIR}" ]] && return 0
+
+    mkdir -p "${AIBOX_HISTORY_DIR}" && chmod 700 "${AIBOX_HISTORY_DIR}"
+    local d copied=0
+    for d in "${HOME}"/.claude/projects/-workspace*; do
+        [[ -d "${d}" ]] || continue
+        cp -Rp "${d}" "${AIBOX_HISTORY_DIR}/" && copied=$((copied + 1))
+    done
+    if [[ "${copied}" -gt 0 ]]; then
+        local shown="${AIBOX_HISTORY_DIR}"
+        [[ "${shown}" == "${HOME}"/* ]] && shown="~/${shown#"${HOME}"/}"
+        log_check "History copied" "${copied} project(s) → ${shown}"
+    fi
+}
+
+# Files and directories in ~/.claude that are runtime data, not configuration. They are
+# not copied into the VM.
+AIBOX_CLAUDE_SYNC_EXCLUDES=(projects .credentials.json file-history shell-snapshots todos
+    debug statsig telemetry ide session-env paste-cache)
+
+# Copy the host's ~/.claude configuration (settings, plugins, commands, agents, skills,
+# CLAUDE.md …) into the VM's own ~/.claude. One-way: changes the agent makes there stay in
+# the VM and are overwritten on the next start; they never reach the host. See
+# apply_fs_isolation for why ~/.claude is not shared.
+sync_claude_config() {
+    local vm_name="$1" runtime="$2"
+    local claude_dir="${HOME}/.claude"
+    [[ -d "${claude_dir}" ]] || return 0
+
+    local excludes=() x
+    for x in "${AIBOX_CLAUDE_SYNC_EXCLUDES[@]}"; do
+        excludes+=(--exclude "./${x}")
+    done
+    tar -C "${claude_dir}" "${excludes[@]}" -cf - . 2>/dev/null |
+        vm_exec "${vm_name}" "${runtime}" sudo bash -c "
+            set -e
+            install -d -o agent -g agent -m 700 /home/agent/.claude
+            tar -C /home/agent/.claude --no-same-owner -xf -
+            chown -R agent:agent /home/agent/.claude
+        " 2>/dev/null
+}
+
+# Write the Claude OAuth credentials JSON (arg 3) to the VM's ~/.claude, readable only by
+# agent. It goes over stdin and lives only on the VM's disk.
+_write_vm_claude_credentials() {
+    local vm_name="$1" runtime="$2" creds="$3"
+    printf '%s' "${creds}" | vm_exec "${vm_name}" "${runtime}" sudo bash -c "
+        set -e
+        install -d -o agent -g agent -m 700 /home/agent/.claude
+        umask 077
+        cat > /home/agent/.claude/.credentials.json
+        chown agent:agent /home/agent/.claude/.credentials.json
+        chmod 600 /home/agent/.claude/.credentials.json
+    " 2>/dev/null
+}
+
 _sync_claude_credentials() {
     local vm_name="$1"
     local runtime="$2"
 
-    local claude_dir="${HOME}/.claude"
-    local creds_file="${claude_dir}/.credentials.json"
     local keychain_service="Claude Code-credentials"
     local keychain_account
     keychain_account="$(whoami)"
@@ -221,23 +318,39 @@ _sync_claude_credentials() {
     local creds
     creds=$(security find-generic-password -s "${keychain_service}" -a "${keychain_account}" -w 2>/dev/null) || true
 
+    if sync_claude_config "${vm_name}" "${runtime}"; then
+        log_check "Claude config copied" "settings, plugins, commands (VM-local copy)"
+    else
+        log_warn "Could not copy ~/.claude configuration into the VM"
+    fi
+
+    # The token goes into the VM over stdin and lives only on the VM's own disk. It is
+    # never written to the host as a plaintext file.
     if [[ -n "${creds}" ]]; then
-        mkdir -p "${claude_dir}"
-        if printf '%s' "${creds}" > "${creds_file}" && chmod 644 "${creds_file}"; then
+        if _write_vm_claude_credentials "${vm_name}" "${runtime}" "${creds}"; then
             AIBOX_CLAUDE_SYNCED=1
             log_check "Claude login synced" "from Keychain"
         else
-            log_warn "Failed to write Claude credentials to ${creds_file}"
+            log_warn "Failed to copy Claude credentials into the VM"
         fi
     else
         log_warn "No Claude Code credentials found in Keychain. Run 'claude login' on the host first."
+    fi
+
+    # Older aibox versions wrote the token to the host as ~/.claude/.credentials.json
+    # (mode 644). macOS Claude Code uses the Keychain, so that copy isn't needed.
+    local old_creds="${HOME}/.claude/.credentials.json"
+    if [[ -f "${old_creds}" ]] && grep -q '"accessToken"' "${old_creds}" 2>/dev/null; then
+        chmod 600 "${old_creds}" 2>/dev/null || true
+        log_warn "${old_creds} holds a plaintext copy of your Claude token (left by an older aibox)."
+        log_warn "aibox no longer uses it. Delete it unless something else needs it: rm ${old_creds}"
     fi
 
     # Host paths stored in Claude Code config (/Users/<user>/.claude/...) are made to
     # resolve inside the VM by apply_fs_isolation (see common.sh).
 
     # Copy ~/.claude.json into the VM so Claude Code skips onboarding.
-    # This file lives outside ~/.claude/ so the bind mount doesn't cover it.
+    # This file lives outside ~/.claude/, so sync_claude_config doesn't cover it.
     # Patch installMethod to "npm" since Claude Code is installed via npm in the VM.
     local state_file="${HOME}/.claude.json"
     if [[ -f "${state_file}" ]]; then
@@ -246,12 +359,12 @@ _sync_claude_credentials() {
         case "${runtime}" in
             orbstack)
                 printf '%s' "${patched}" | orb run -m "${vm_name}" sudo bash -c \
-                    "cat > /home/agent/.claude.json && chmod 644 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
+                    "cat > /home/agent/.claude.json && chmod 600 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
                     2>/dev/null || true
                 ;;
             lima)
                 printf '%s' "${patched}" | limactl shell "${vm_name}" -- sudo bash -c \
-                    "cat > /home/agent/.claude.json && chmod 644 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
+                    "cat > /home/agent/.claude.json && chmod 600 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
                     2>/dev/null || true
                 ;;
         esac

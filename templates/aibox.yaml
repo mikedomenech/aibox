@@ -20,6 +20,11 @@ network:
   # NodeSource, go.dev, Rust tooling, etc.). DNS is always allowed.
   allow_defaults: true
 
+  # Open web access: let the agent reach ANY host on ports 80/443 (web browsing,
+  # docs, APIs). Other ports stay blocked. The agent can then send data anywhere
+  # on the web, so leave this off unless you need it.
+  # allow_web: false
+
   # Allow the remote (HTTP/SSE) MCP servers configured in Claude Code
   # (~/.claude.json and the project's .mcp.json) so they work inside the VM
   allow_mcp_servers: true
@@ -54,6 +59,21 @@ env:
 # written to disk, but the agent gets the same GitHub access as your host login.
 # github:
 #   use_host_token: false
+
+# Claude Code config. The VM gets its own copy of ~/.claude (settings, plugins, commands),
+# refreshed on every start. Nothing the agent changes there reaches your Mac.
+# Conversation history (/resume) and memory are kept in ~/.aibox-data/history/<vm> on your
+# Mac, a folder Claude on the Mac never reads, so they survive teardown (OrbStack).
+# share_history: use the Mac's own ~/.claude/projects instead. The agent can then write
+# the transcripts and memory files that Claude sessions on your Mac read.
+# claude:
+#   share_history: false
+
+# Files your Mac runs or reads are made read-only inside the VM, so the agent can't plant
+# code that later runs on the host. aibox.yaml and .aibox-env are always protected.
+# protect:
+#   git: true              # .git/config + hooks. In the VM, git push -u and git remote add then fail
+#   claude_settings: true  # .claude/settings*.json and .mcp.json
 
 # Alternative: load env vars from file (gitignored)
 # env_file: .aibox-env

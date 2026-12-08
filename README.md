@@ -23,7 +23,7 @@ aibox start         # starts VM and syncs credentials
 aibox exec claude   # run Claude Code inside the VM
 ```
 
-`aibox start` automatically syncs your OAuth credentials from the macOS Keychain into the VM (OrbStack only) so Claude Code works without any API key setup.
+`aibox start` automatically copies your OAuth credentials from the macOS Keychain into the VM, so Claude Code works without any API key setup.
 
 ## How It Works
 
@@ -63,6 +63,7 @@ resources:
 network:
   allow_defaults: true    # npm, pypi, github, anthropic API, etc.
   allow_mcp_servers: true # remote MCP servers configured in Claude Code
+  # allow_web: true       # any host on ports 80/443 (off by default)
   # allow:
   #   - host: "my-api.company.com"
   #     port: 443
@@ -90,13 +91,17 @@ When `allow_defaults: true`, these hosts are reachable:
 |------|---------|
 | registry.npmjs.org | npm packages |
 | pypi.org, files.pythonhosted.org | Python packages |
-| github.com, api.github.com, *.githubusercontent.com | Git + GitHub API + content |
+| github.com (443 + 22), api.github.com, cli.github.com, raw/objects.githubusercontent.com | Git + GitHub API + gh + content |
 | api.anthropic.com | Claude API |
 | deb.nodesource.com | Node.js install |
 | go.dev | Go install |
 | sh.rustup.rs, static.rust-lang.org | Rust install |
 
 Everything else is blocked by default via iptables OUTPUT chain rules.
+
+Set `allow_web: true` to let the agent reach **any** host on ports 80 and 443 (for web
+browsing, docs and arbitrary APIs). Other ports stay blocked. This also lets the agent send
+project data to any website, so enable it only when you need it.
 
 ### MCP Servers
 
@@ -152,13 +157,22 @@ One of:
 
 Claude Code inside the VM can't open a browser or access the macOS Keychain, so OAuth login doesn't work directly.
 
-**OrbStack (recommended):** aibox handles this automatically:
+aibox handles this automatically:
 
 1. Run `claude login` on the host (one-time)
-2. `aibox start` extracts the OAuth token from the macOS Keychain and writes it to `~/.claude/.credentials.json`
-3. Since `~/.claude` is bind-mounted into the VM, Claude Code picks up the credentials
+2. `aibox start` reads the OAuth token from the macOS Keychain and writes it into the VM's own `~/.claude/.credentials.json` (mode 600). It is never written to a file on your Mac.
+3. It also copies your Claude Code configuration (settings, plugins, commands, `~/.claude.json`) into the VM. This copy is one-way: changes made inside the VM stay there.
 
-**Lima:** OAuth sync is not supported. Set `ANTHROPIC_API_KEY` via environment pass-through or `.aibox-env`.
+Run `aibox start` again if the token expires. You can also set `ANTHROPIC_API_KEY` via environment pass-through or `.aibox-env` instead. With Lima the OAuth copy is untested.
+
+**Conversation history (`/resume`) and memory** from the VM are kept on your Mac in `~/.aibox-data/history/<vm>/` (OrbStack). Claude on your Mac never reads that folder, so the agent writing there can't affect host sessions. It survives `aibox teardown`. The first `start` copies in your existing history for `/workspace` paths; if the VM is already running, aibox restarts it once to attach the folder. With Lima, history lives on the VM's disk and is lost on teardown.
+
+To use your Mac's own `~/.claude/projects` instead (OrbStack only):
+
+```yaml
+claude:
+  share_history: true   # the agent can then write transcripts and memory that host sessions read
+```
 
 ### GitHub
 
@@ -185,12 +199,35 @@ Claude Code inside the VM can't open a browser or access the macOS Keychain, so 
 - CPU/memory within configured limits
 - DNS resolution (required for allowlisted hosts)
 - Project directory (read-write mount)
+- A one-way copy of your Claude Code configuration and login (see Authentication)
+
+**Files your Mac runs.** The project directory is shared read-write, and some files in it are run or read by your Mac, not the VM. Inside the VM, aibox makes these read-only (or hides them) on every `start` and `exec`, so the agent can't plant code that later runs on the host:
+
+| File | Why |
+|------|-----|
+| `.git/config`, `.git/hooks`, a `core.hooksPath` dir | git on the host runs hooks and `core.fsmonitor` |
+| `.claude/settings*.json`, `.mcp.json` | Claude Code on the host runs their hooks and MCP commands |
+| `aibox.yaml` (read-only), `.aibox-env` (hidden) | read by aibox on the host; `.aibox-env` holds secrets |
+
+On the host, aibox also refuses an env file that is a symlink or outside the project, and env vars like `PATH`, `BASH_ENV` or `DYLD_*`. With git protection on, commands that write `.git/config` fail in the VM (`git push -u`, `git remote add`); use `git push origin HEAD`, or turn it off:
+
+```yaml
+protect:
+  git: true              # .git/config + hooks
+  claude_settings: true  # .claude/settings*.json and .mcp.json
+```
+
+Anything else you run on your Mac from an agent-edited project (npm scripts, Makefiles, `.envrc`, editor tasks) is code the agent wrote. Read the diff first, or run it in the VM (`aibox exec npm test`). Mount a single project, not a folder of projects. Don't run aibox itself from a directory the agent can edit: use the installed copy (`./install.sh`) and review changes before reinstalling.
 
 ## Known Limitations
 
 - macOS only (Apple Silicon and Intel)
 - OrbStack mounts the host filesystem (`/mnt/mac`, `/Users`, …) into every machine and re-creates those mounts on each boot. aibox hides them behind empty tmpfs overlays and re-applies (and verifies) them on every `start` and `exec`, so a VM that OrbStack restarted on its own is re-secured before any command runs. A process with root in the VM could still unmount them; the agent user has no sudo. Use Lima for stronger isolation.
-- Network rules use iptables inside the VM; resolved IPs are cached at setup time
+- Network rules use iptables (IPv4) and ip6tables (IPv6) inside the VM. Hostnames are resolved to IPv4 addresses on the host at every `start`; run `aibox start` again if a host's IPs change. DNS to any resolver is allowed.
+
+## Contributing
+
+Project knowledge (architecture, decisions, gotchas) lives in [`wiki/`](wiki/index.md) and is maintained alongside the code. Every change updates the relevant wiki pages; see [`CLAUDE.md`](CLAUDE.md). Check with `scripts/wiki-check.sh --branch`.
 
 ## License
 

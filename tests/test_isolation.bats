@@ -98,3 +98,52 @@ teardown() {
     run "${AIBOX_BIN}" exec bash -c "ls /Users/$(id -un)/Documents"
     [ "$status" -ne 0 ]
 }
+
+# --- Host-run files (the agent must not be able to plant code that runs on the host) ---
+
+@test "agent cannot write .git/config or hooks" {
+    require_runtime
+    git init -q .
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+
+    run "${AIBOX_BIN}" exec bash -c "echo x >> /workspace/.git/config"
+    [ "$status" -ne 0 ]
+    run "${AIBOX_BIN}" exec touch /workspace/.git/hooks/pre-commit
+    [ "$status" -ne 0 ]
+    # Committing still works
+    run "${AIBOX_BIN}" exec bash -c "cd /workspace && git -c user.email=a@b -c user.name=a commit -q --allow-empty -m t"
+    [ "$status" -eq 0 ]
+}
+
+@test "agent cannot read .aibox-env or write aibox.yaml" {
+    require_runtime
+    "${AIBOX_BIN}" init
+    echo "SECRET_TEST=1" > .aibox-env
+    "${AIBOX_BIN}" setup
+
+    run "${AIBOX_BIN}" exec cat /workspace/.aibox-env
+    [[ "$output" != *"SECRET_TEST"* ]]
+    run "${AIBOX_BIN}" exec bash -c "echo x >> /workspace/aibox.yaml"
+    [ "$status" -ne 0 ]
+}
+
+@test "the VM's ~/.claude is not the host's" {
+    require_runtime
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+
+    run "${AIBOX_BIN}" exec mountpoint -q /home/agent/.claude
+    [ "$status" -ne 0 ]
+    "${AIBOX_BIN}" exec touch /home/agent/.claude/aibox-test-marker
+    [ ! -e "${HOME}/.claude/aibox-test-marker" ]
+}
+
+@test "IPv6 egress is blocked" {
+    require_runtime
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+
+    run "${AIBOX_BIN}" exec curl -6 -s --connect-timeout 5 https://example.com
+    [ "$status" -ne 0 ]
+}

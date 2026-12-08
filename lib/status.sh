@@ -31,7 +31,7 @@ cmd_status() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     if ! vm_exists "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' not found. Run 'aibox setup' first."
@@ -96,6 +96,9 @@ JSON
         rules=$(parse_network_rules "${config_file}")
         local allow_defaults
         allow_defaults=$(parse_config "${config_file}" "network.allow_defaults" "true")
+        if [[ "$(parse_config "${config_file}" "network.allow_web" "false")" == "true" ]]; then
+            echo "    Web: any host on ports 80/443 (allow_web)"
+        fi
         if [[ "${allow_defaults}" == "true" ]]; then
             echo "    Defaults: npm, pypi, github, anthropic (enabled)"
         fi

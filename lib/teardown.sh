@@ -31,7 +31,7 @@ cmd_teardown() {
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
     local vm_name
-    vm_name=$(get_vm_name "${project_path}")
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
     if ! vm_exists "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' not found."
@@ -80,4 +80,8 @@ cmd_teardown() {
     esac
 
     log_success "VM '${vm_name}' destroyed. Project files preserved on host."
+    local history_dir="${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/history/${vm_name}"
+    if [[ -d "${history_dir}" ]]; then
+        log_info "Conversation history kept at ${history_dir} (reused by the next setup; delete it to start fresh)"
+    fi
 }
