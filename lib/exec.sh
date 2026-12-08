@@ -40,11 +40,11 @@ cmd_exec() {
     runtime=$(detect_runtime "${config_runtime}") || exit 1
 
     local project_path
-    project_path=$(parse_config "${config_file}" "project_path" ".")
-    project_path="$(cd "${project_path}" && pwd)"
+    project_path=$(resolve_project_path "${config_file}") || exit 1
     require_worktree_runtime "${project_path}" "${runtime}"
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    require_registered_config "${vm_name}" "${config_file}"
     local workdir
     workdir=$(vm_workdir "${project_path}")
 

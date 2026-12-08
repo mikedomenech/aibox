@@ -11,7 +11,8 @@ Mac. It creates one Linux VM per project. The VM has:
 
 - **Only the project directory** mounted, at `/workspace`. The rest of the host filesystem is hidden. See [filesystem-isolation](filesystem-isolation.md).
 - **Default-deny outbound network** with a host allowlist enforced by iptables in the VM. See [network-isolation](network-isolation.md).
-- **An unprivileged `agent` user** with no sudo. Every `aibox exec` command runs as this user.
+- **An unprivileged `agent` user** with no sudo. Every `aibox exec` command runs as this user, and nothing of its runs at VM boot.
+- **One config per VM**: aibox only uses the `aibox.yaml` a VM was set up with (or an identical copy), so a config the agent writes is ignored. `aibox trust-config` changes it.
 - **Read-only host-run files**: `.git/config`/hooks, project Claude settings and aibox's own config can't be changed from the VM, so the agent can't plant code that your Mac runs later. See [host-protection](host-protection.md).
 - **Credentials passed in deliberately**: Claude OAuth copied from the macOS Keychain into the VM only (with a one-way copy of your Claude config; VM history and memory are kept in `~/.aibox-data/history/<vm>`), an optional GitHub token, and only the env vars you list. See [authentication](authentication.md), [github-access](github-access.md) and [environment-variables](environment-variables.md).
 

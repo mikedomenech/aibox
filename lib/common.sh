@@ -340,7 +340,11 @@ apply_fs_isolation() {
             umount -l /home/agent/.claude/projects
             umount -l /home/agent/.claude
         fi
+        # /home/agent belongs to the agent. Never let root act through a symlink it planted
+        # there (a bind mount or chmod would land on the link's target, such as /etc).
+        if [ -L /home/agent/.claude ]; then rm -f /home/agent/.claude; fi
         install -d -o agent -g agent -m 700 /home/agent/.claude
+        if [ -L /home/agent/.claude/projects ]; then rm -f /home/agent/.claude/projects; fi
 
         # History: bind history_src as ~/.claude/projects (marker records the source)
         hist_dir=/home/agent/.claude/projects
@@ -354,6 +358,12 @@ apply_fs_isolation() {
                 if mountpoint -q \"\${hist_dir}\"; then umount -l \"\${hist_dir}\"; fi
                 install -d -o agent -g agent -m 700 \"\${hist_dir}\"
                 mount --bind \"/mnt/mac\${hist_want}\" \"\${hist_dir}\"
+                # Lost a race with a symlink swap: the bind landed somewhere else. Undo it.
+                if [ -L /home/agent/.claude ] || [ -L \"\${hist_dir}\" ] || ! mountpoint -q \"\${hist_dir}\"; then
+                    umount -l \"\$(readlink -f \"\${hist_dir}\")\" 2>/dev/null || true
+                    echo 'history folder path was replaced by a symlink' >&2
+                    exit 1
+                fi
                 install -d -m 700 /var/lib/aibox
                 echo \"\${hist_want}\" > \"\${hist_marker}\"
             fi
@@ -499,4 +509,148 @@ require_config() {
         log_error "Run 'aibox init' to create one."
         exit 1
     fi
+}
+
+# --- Project path and config identity ---
+
+# Absolute path of the project: project_path from the config, relative to the directory
+# the config file is in (not the caller's directory, so --config works from anywhere).
+resolve_project_path() {
+    local config_file="$1" pp
+    pp=$(parse_config "${config_file}" "project_path" ".")
+    (cd "$(dirname "${config_file}")" && cd "${pp}" && pwd)
+}
+
+# Physical absolute path of a config file.
+config_abs_path() {
+    local config_file="$1"
+    echo "$(cd -P "$(dirname "${config_file}")" && pwd)/$(basename "${config_file}")"
+}
+
+# Per-VM host-side state the agent can't reach: ~/.aibox-data/vms/<vm>/. (Only
+# ~/.aibox-data/history/<vm> is mounted into the VM.)
+vm_state_dir() {
+    echo "${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/vms/$1"
+}
+
+# Remember which config file a VM belongs to: setup (fresh list), the first start of a VM
+# created before aibox recorded this, and `aibox trust-config` (add=1 appends).
+register_config() {
+    local vm_name="$1" config_file="$2" add="${3:-0}" dir path
+    dir=$(vm_state_dir "${vm_name}")
+    mkdir -p "${dir}" && chmod 700 "${dir}"
+    path=$(config_abs_path "${config_file}")
+    if [[ "${add}" == 1 && -f "${dir}/config" ]]; then
+        grep -qxF "${path}" "${dir}/config" || echo "${path}" >> "${dir}/config"
+    else
+        echo "${path}" > "${dir}/config"
+    fi
+}
+
+# The project is writable by the agent, and aibox finds aibox.yaml by walking up from the
+# current directory. Without this check the agent could drop its own aibox.yaml in a
+# subfolder (project_path: .. keeps the VM name) and have aibox use it the next time you
+# run a command from there: host gh token, host env vars, open network.
+#
+# Refuses to continue unless the config in use is one the VM was set up with, or has the
+# same content as one (a git worktree has its own copy of the repo's aibox.yaml; a copy
+# that says the same thing grants nothing new).
+# With adopt=1 (start), a VM that has no record yet gets this config recorded.
+require_registered_config() {
+    local vm_name="$1" config_file="$2" adopt="${3:-0}"
+    local record have want
+    record="$(vm_state_dir "${vm_name}")/config"
+    want=$(config_abs_path "${config_file}")
+    if [[ ! -f "${record}" ]]; then
+        if [[ "${adopt}" == 1 ]]; then
+            register_config "${vm_name}" "${config_file}"
+            log_check "Config registered" "${want}"
+        fi
+        return 0
+    fi
+    while IFS= read -r have; do
+        [[ -n "${have}" ]] || continue
+        [[ "${have}" == "${want}" ]] && return 0
+        [[ -f "${have}" && ! -L "${want}" ]] && cmp -s "${have}" "${want}" && return 0
+    done < "${record}"
+    log_error "VM '${vm_name}' was not set up with this config file:"
+    log_error "  found:      ${want}"
+    while IFS= read -r have; do
+        [[ -n "${have}" ]] && log_error "  registered: ${have}"
+    done < "${record}"
+    log_error "The agent can create files in the project, so aibox only uses a config you registered"
+    log_error "(or an identical copy, as in a git worktree)."
+    log_error "If you wrote or moved this file yourself, run: aibox trust-config"
+    exit 1
+}
+
+# --- Boot lockdown ---
+#
+# Filesystem hiding and the network allowlist are applied by aibox from the host, and
+# neither survives a reboot. OrbStack can also start a VM on its own. So nothing owned by
+# the agent may run at boot, and the network must come up closed:
+#   - cron and at: only root may have jobs (cron.allow / at.allow), agent's crontab removed
+#   - systemd user units: lingering off and user@<uid>.service masked for agent
+#   - aibox-lockdown.service: at boot, before cron and logind, clears lingering again and
+#     sets default-deny output rules (loopback, established and nothing else). The next
+#     aibox start/exec replaces them with the allowlist.
+# Idempotent; runs on every start and whenever exec re-secures a VM.
+# shellcheck disable=SC2016  # expanded in the VM, not here
+_BOOT_LOCKDOWN_SCRIPT='
+set -e
+id agent >/dev/null 2>&1 || exit 0
+uid=$(id -u agent)
+
+echo root > /etc/cron.allow; chmod 644 /etc/cron.allow
+echo root > /etc/at.allow; chmod 644 /etc/at.allow
+rm -f /var/spool/cron/crontabs/agent
+if command -v atq >/dev/null 2>&1; then
+    for j in $(atq 2>/dev/null | awk -v u=agent "\$NF == u {print \$1}"); do atrm "$j" 2>/dev/null || true; done
+fi
+
+rm -f /var/lib/systemd/linger/agent
+ln -sfn /dev/null "/etc/systemd/system/user@${uid}.service"
+
+install -d -m 755 /usr/local/sbin
+cat > /usr/local/sbin/aibox-lockdown <<"LOCK"
+#!/bin/sh
+# Installed by aibox. Runs at boot: see lib/common.sh (_BOOT_LOCKDOWN_SCRIPT).
+rm -f /var/lib/systemd/linger/agent
+for ipt in iptables ip6tables; do
+    command -v "$ipt" >/dev/null 2>&1 || continue
+    [ "$ipt" = ip6tables ] && [ ! -e /proc/net/if_inet6 ] && continue
+    "$ipt" -P OUTPUT DROP
+    "$ipt" -F OUTPUT
+    "$ipt" -A OUTPUT -o lo -j ACCEPT
+    "$ipt" -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+    [ "$ipt" = ip6tables ] && "$ipt" -A OUTPUT -p ipv6-icmp -j ACCEPT
+done
+exit 0
+LOCK
+chmod 755 /usr/local/sbin/aibox-lockdown
+
+cat > /etc/systemd/system/aibox-lockdown.service <<"UNIT"
+[Unit]
+Description=aibox: closed network and no agent processes until aibox secures the VM
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-logind.service cron.service atd.service network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/aibox-lockdown
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+systemctl daemon-reload
+systemctl enable aibox-lockdown.service >/dev/null 2>&1
+systemctl is-enabled aibox-lockdown.service >/dev/null
+'
+
+apply_boot_lockdown() {
+    local vm_name="$1" runtime="$2"
+    vm_exec "${vm_name}" "${runtime}" sudo bash -c "${_BOOT_LOCKDOWN_SCRIPT}" 2>&1
 }

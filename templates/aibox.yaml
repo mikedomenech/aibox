@@ -26,7 +26,9 @@ network:
   # allow_web: false
 
   # Allow the remote (HTTP/SSE) MCP servers configured in Claude Code
-  # (~/.claude.json and the project's .mcp.json) so they work inside the VM
+  # (~/.claude.json and the project's .mcp.json) so they work inside the VM.
+  # Servers in the project's .mcp.json are allowed after you approve them once:
+  # `aibox start` asks about each new one (the agent can edit that file).
   allow_mcp_servers: true
 
   # Additional allowed destinations
@@ -94,7 +96,8 @@ provision:
   # Update agent CLIs (Claude Code) to the latest version on every `aibox start`
   # auto_update: true
 
-  # Script (relative to this file) appended to provisioning, run in the VM
+  # Script (relative to this file) appended to provisioning, run in the VM with sudo
+  # rights before the VM is locked down. Read-only for the agent.
   # post_install: scripts/aibox-post-install.sh
 
   # extra_packages:

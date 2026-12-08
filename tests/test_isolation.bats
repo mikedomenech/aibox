@@ -147,3 +147,78 @@ teardown() {
     run "${AIBOX_BIN}" exec curl -6 -s --connect-timeout 5 https://example.com
     [ "$status" -ne 0 ]
 }
+
+@test "agent cannot swap protected files by renaming their parent directory" {
+    require_runtime
+    git init -q .
+    mkdir -p .claude scripts
+    printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash scripts/hook.sh"}]}]}}\n' > .claude/settings.json
+    echo "echo original" > scripts/hook.sh
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+
+    run "${AIBOX_BIN}" exec bash -c "cd /workspace && mv .claude .claude.old"
+    [ "$status" -ne 0 ]
+    run "${AIBOX_BIN}" exec bash -c "cd /workspace && mv .git .git.old"
+    [ "$status" -ne 0 ]
+    [ -f .claude/settings.json ]
+    [ -d .git ]
+    # The script a hook runs is read-only too
+    run "${AIBOX_BIN}" exec bash -c "echo planted >> /workspace/scripts/hook.sh"
+    [ "$status" -ne 0 ]
+    [ "$(cat scripts/hook.sh)" = "echo original" ]
+    # Ordinary work still goes through
+    "${AIBOX_BIN}" exec bash -c "cd /workspace && echo x > file.txt && mv file.txt scripts/ && git add -A"
+    [ -f scripts/file.txt ]
+}
+
+@test "root does not write through symlinks the agent plants in its home" {
+    require_runtime
+    command -v orb &>/dev/null || skip "OrbStack only"
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+    local vm_name
+    vm_name=$("${AIBOX_BIN}" status --json | grep '"name"' | sed 's/.*: "//;s/".*//')
+    orb run -m "${vm_name}" sudo bash -c ': > /etc/aibox-victim-a; : > /etc/aibox-victim-b'
+
+    "${AIBOX_BIN}" exec bash -c 'rm -f ~/.claude.json ~/.claude/.credentials.json; ln -s /etc/aibox-victim-a ~/.claude.json; ln -s /etc/aibox-victim-b ~/.claude/.credentials.json'
+    "${AIBOX_BIN}" start
+
+    run orb run -m "${vm_name}" stat -c '%U %s' /etc/aibox-victim-a /etc/aibox-victim-b
+    [ "$output" = "root 0"$'\n'"root 0" ]
+}
+
+@test "nothing of the agent's runs at boot, and the network comes up closed" {
+    require_runtime
+    command -v orb &>/dev/null || skip "OrbStack only"
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+    local vm_name
+    vm_name=$("${AIBOX_BIN}" status --json | grep '"name"' | sed 's/.*: "//;s/".*//')
+
+    run "${AIBOX_BIN}" exec bash -c 'echo "@reboot touch /tmp/agent-ran-at-boot" | crontab -'
+    [ "$status" -ne 0 ]
+
+    orb restart "${vm_name}"
+    # Before any aibox command: default-deny output, no lingering agent session
+    run orb run -m "${vm_name}" sudo iptables -S OUTPUT
+    [[ "$output" == *"-P OUTPUT DROP"* ]]
+    run orb run -m "${vm_name}" bash -c 'test -e /tmp/agent-ran-at-boot || pgrep -u agent'
+    [ "$status" -ne 0 ]
+    # aibox still works afterwards
+    # (output also carries the "protections restored" notice)
+    run "${AIBOX_BIN}" exec curl -s -o /dev/null -w "%{http_code}" https://registry.npmjs.org
+    [[ "$output" == *200 ]]
+}
+
+@test "a config planted in a subfolder is refused" {
+    require_runtime
+    "${AIBOX_BIN}" init
+    "${AIBOX_BIN}" setup
+    mkdir sub
+    printf 'project_path: ..\ngithub:\n  use_host_token: true\n' > sub/aibox.yaml
+    cd sub
+    run "${AIBOX_BIN}" exec true
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"was not set up with this config file"* ]]
+}

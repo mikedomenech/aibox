@@ -19,12 +19,12 @@ the current directory). Put it at the top of a folder of repos to give them one 
 | Key | Default | Used by |
 |-----|---------|---------|
 | `runtime` | `auto` | all commands (`detect_runtime`) |
-| `project_path` | `.` | all commands; VM name + mount source |
-| `resources.cpu` / `memory` / `disk` | 4 / 4096 / 20 | validated (1–8, 512–16384, 5–100); **applied only on Lima** |
+| `project_path` | `.` | all commands; VM name + mount source. Relative to the config file's folder |
+| `resources.cpu` / `memory` / `disk` | 4 / 4096 / 20 | validated (digits only; 1–8, 512–16384, 5–100); **applied only on Lima** |
 | `network.allow_defaults` | `true` | [network-isolation](network-isolation.md) |
 | `network.allow_web` | `false` | [network-isolation](network-isolation.md) |
 | `network.allow_mcp_servers` | `false` if absent (template sets `true`) | [mcp-servers](mcp-servers.md) |
-| `network.allow[]` (`host`, `port`) | — | network rules, status |
+| `network.allow[]` (`host`, `port`) | — | network rules, status. Host: letters, digits, `.`, `_`, `-`; port: digits. Others are skipped with a warning |
 | `network.host_services[]` (`port`) | — | network rules, status |
 | `env.pass_through[]`, `env.static{}` | — | [environment-variables](environment-variables.md) |
 | `env_file` | `.aibox-env` | env, auth check, github. Refused if it's a symlink or outside the project (`config_env_file`) |
@@ -36,7 +36,7 @@ the current directory). Put it at the top of a folder of repos to give them one 
 | `provision.agents[]` | template: `claude` | provisioning (only `claude` is automated) |
 | `provision.auto_update` | `true` | update Claude Code on every `start` ([provisioning](provisioning.md)) |
 | `provision.extra_packages[]` | — | provisioning (apt) |
-| `provision.post_install` | — | provisioning (script path relative to the yaml; refused if it's a symlink or outside the project) |
+| `provision.post_install` | — | provisioning (script path relative to the yaml; refused if it's a symlink or outside the project; read-only in the VM) |
 
 `description:` fields are ignored. `validate_config` only runs in `setup`.
 
@@ -52,6 +52,7 @@ This is not a real YAML parser. It is awk line-matching. Configs must follow the
 - Inline comments are stripped, and surrounding quotes are removed.
 - No flow syntax (`[a, b]`, `{k: v}`), no anchors, no multi-line strings.
 - `parse_network_rules` pairs a `host:` with the **next** `port:` line, so keep the order host, then port.
+- `parse_network_rules` and `parse_host_services` skip comment lines. Until 2026-12-08 `parse_host_services` matched `host_services:` anywhere in a line, so the template's commented example (`# host_services:` with ports 5432 and 3000) was read as real: every VM made from the template could reach those two ports on the Mac.
 - `env.static` keys must start with an uppercase letter.
 
 If you add a key: pick the narrowest existing helper (`parse_config`, `parse_config_list` or a
@@ -60,6 +61,7 @@ bespoke awk), add the key to the template, the README and this table, and add a 
 
 ## Presets (`aibox init --preset`)
 
+The preset name is checked before any file is written.
 `node` (template as is), `python` (comment out node, enable python 3.12), `go`, `rust` (+8 GB
 memory) and `fullstack` (node + python, 8 GB). These are implemented as `sed -i ''` (BSD sed)
 edits of the template text. If you change the template's commented lines, the presets break.

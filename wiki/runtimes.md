@@ -30,3 +30,10 @@ limited. See `specs/research.md`.
 In practice OrbStack is the primary, well-exercised path, and Lima is less tested **(unverified;
 recent PRs only exercised OrbStack)**. Whenever you change a runtime-specific `case`, check the
 other arm.
+
+## Hardening added 2026-12-08, by runtime
+
+Config registration, MCP approval, profile.d quoting, the network policy and `_write_agent_file`
+apply to both runtimes. The boot lockdown and pinning are installed on both, but have only been
+run on OrbStack **(Lima unverified)**. Hiding the host mounts stays OrbStack-only, because Lima
+never mounts them.

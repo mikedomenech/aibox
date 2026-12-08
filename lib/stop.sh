@@ -28,10 +28,10 @@ cmd_stop() {
     runtime=$(detect_runtime "${config_runtime}") || exit 1
 
     local project_path
-    project_path=$(parse_config "${config_file}" "project_path" ".")
-    project_path="$(cd "${project_path}" && pwd)"
+    project_path=$(resolve_project_path "${config_file}") || exit 1
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    require_registered_config "${vm_name}" "${config_file}"
 
     if ! vm_is_running "${vm_name}" "${runtime}"; then
         log_warn "VM '${vm_name}' is not running."

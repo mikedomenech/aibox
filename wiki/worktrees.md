@@ -4,6 +4,8 @@ sources: [lib/common.sh, lib/protect.sh, lib/start.sh, lib/exec.sh, lib/setup.sh
 updated: 2026-12-08
 ---
 
+> **2026-12-08 hardening, as it affects worktrees.** (1) Config registration: a worktree's own `aibox.yaml` is accepted when it is identical to the registered one; if the branch changes it, run `aibox trust-config` in the worktree. A folder-level config above the worktrees is one file, so nothing changes there. (2) Pinning: inside the VM, a worktree's folder and the folders above its `.git` file's targets can't be renamed or removed. Remove worktrees on the Mac. (3) `teardown` run from a worktree now says the VM is shared. See [host-protection](host-protection.md).
+
 # Git worktrees and workspace folders
 
 ## The problem

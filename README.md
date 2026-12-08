@@ -97,7 +97,7 @@ When `allow_defaults: true`, these hosts are reachable:
 | go.dev | Go install |
 | sh.rustup.rs, static.rust-lang.org | Rust install |
 
-Everything else is blocked by default via iptables OUTPUT chain rules.
+Everything else is blocked: the iptables OUTPUT chain has policy DROP, for every protocol. DNS is allowed only to the resolvers the VM is configured with.
 
 Set `allow_web: true` to let the agent reach **any** host on ports 80 and 443 (for web
 browsing, docs and arbitrary APIs). Other ports stay blocked. This also lets the agent send
@@ -110,7 +110,7 @@ network:
   allow_mcp_servers: true
 ```
 
-aibox reads the remote (HTTP/SSE) MCP servers you've configured in Claude Code — user-level servers in `~/.claude.json` and project servers in `.mcp.json` — and adds them to the allowlist on every `start`. Their OAuth logins are synced along with your Claude credentials. claude.ai connectors (Notion, etc.) already work through `api.anthropic.com`; local stdio servers run inside the VM and need no rule.
+aibox reads the remote (HTTP/SSE) MCP servers you've configured in Claude Code — user-level servers in `~/.claude.json` and project servers in `.mcp.json` — and adds them to the allowlist on every `start`. Servers from the project's `.mcp.json` need your approval first: the agent can edit that file, so `aibox start` asks once about each new host (those present at `setup` are accepted). Their OAuth logins are synced along with your Claude credentials. claude.ai connectors (Notion, etc.) already work through `api.anthropic.com`; local stdio servers run inside the VM and need no rule.
 
 ### Host Services
 
@@ -136,6 +136,7 @@ network:
 | `aibox status` | Show VM status and configuration |
 | `aibox exec <cmd>` | Execute a command inside the VM |
 | `aibox teardown` | Destroy the VM and free resources |
+| `aibox trust-config` | Accept the `aibox.yaml` found here as the VM's config (after you move it) |
 
 ### Examples
 
@@ -219,7 +220,17 @@ claude:
 |------|-----|
 | `.git/config`, `.git/hooks`, a `core.hooksPath` dir | git on the host runs hooks and `core.fsmonitor` |
 | `.claude/settings*.json`, `.mcp.json` | Claude Code on the host runs their hooks and MCP commands |
+| Scripts that `.claude/settings*.json` hooks run | same, when they are files in the project |
 | `aibox.yaml` (read-only), `.aibox-env` (hidden) | read by aibox on the host; `.aibox-env` holds secrets |
+| A `provision.post_install` script | run by `aibox setup` with sudo rights in the next VM you create |
+
+The folders above these files (`.git`, `.claude`, and their parents up to the project root) can't be renamed or deleted in the VM, so a protected file can't be swapped out by moving its folder. Moving files across one of those folder boundaries with `rename(2)` fails there (`mv` copies instead).
+
+**One config per VM.** aibox finds `aibox.yaml` by walking up from where you are. It records which file a VM was set up with and refuses any other, so an `aibox.yaml` the agent drops in a subfolder is not used. If you move the config yourself, run `aibox trust-config`.
+
+**Nothing of the agent's runs at VM boot.** The filesystem and network protections are applied by aibox from your Mac and don't survive a reboot. So the agent user can't have cron or `at` jobs or lingering systemd user services, and the VM boots with a closed network until the next `aibox start` or `exec`.
+
+**What the VM gets from `~/.claude`.** Settings, plugins, commands, skills and your login. Not your prompt history (`history.jsonl`), sessions, or the entries for other projects in `~/.claude.json`.
 
 On the host, aibox also refuses an env file that is a symlink or outside the project, and env vars like `PATH`, `BASH_ENV` or `DYLD_*`. With git protection on, commands that write `.git/config` fail in the VM (`git push -u`, `git remote add`); use `git push origin HEAD`, or turn it off:
 
@@ -236,7 +247,7 @@ Anything else you run on your Mac from an agent-edited project (npm scripts, Mak
 - macOS only (Apple Silicon and Intel)
 - OrbStack mounts the host filesystem (`/mnt/mac`, `/Users`, …) into every machine and re-creates those mounts on each boot. aibox hides them behind empty tmpfs overlays and re-applies (and verifies) them on every `start` and `exec`, so a VM that OrbStack restarted on its own is re-secured before any command runs. A process with root in the VM could still unmount them; the agent user has no sudo. Use Lima for stronger isolation.
 - Git worktrees need OrbStack. To mount them, aibox keeps a root-only handle to the host mount (`/var/lib/aibox/host`); the agent user can't open it.
-- Network rules use iptables (IPv4) and ip6tables (IPv6) inside the VM. Hostnames are resolved to IPv4 addresses on the host at every `start`; run `aibox start` again if a host's IPs change. DNS to any resolver is allowed.
+- Network rules use iptables (IPv4) and ip6tables (IPv6) inside the VM. Hostnames are resolved to IPv4 addresses on the host at every `start`; run `aibox start` again if a host's IPs change. DNS goes only to the VM's resolver, which still allows DNS tunneling through it.
 
 ## Contributing
 

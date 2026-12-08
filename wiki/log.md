@@ -9,6 +9,22 @@ updated: 2026-12-08
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
 
+## 2026-12-08: review hardening (fix/review-hardening)
+
+A review of the whole project found seven serious gaps and a set of smaller ones. All were fixed in one branch.
+
+- Code, security:
+  - `lib/start.sh`: files in the agent's home are written as `agent` (`_write_agent_file`), and the `~/.claude` archive is unpacked as `agent`. Root used to follow symlinks planted there. `apply_fs_isolation` removes symlinked `~/.claude` and `~/.claude/projects`.
+  - `lib/common.sh`: one registered config per VM (`register_config`, `require_registered_config`, `aibox trust-config`); boot lockdown (`apply_boot_lockdown`); `resolve_project_path`.
+  - `lib/protect.sh`: folders above protected files are pinned (`pin_parents`); hook scripts and the `post_install` script are read-only; symlinks are refused.
+  - `lib/start.sh`: the Claude sync leaves out `history.jsonl`, `sessions`, `backups` and caches, anchors its tar excludes, purges earlier copies once, and trims `~/.claude.json` to this project (`_vm_claude_state`). profile.d values are quoted (`_sh_quote`).
+  - `lib/mcp.sh`: `.mcp.json` hosts need approval per VM (`mcp_review_project_hosts`, `mcp_allowed_hosts`); host names are restricted to plain DNS names.
+  - `lib/network.sh`: OUTPUT policy DROP before the flush; DNS only to the VM's resolvers; hosts and ports validated.
+- Found while testing on OrbStack: `parse_host_services` read the template's commented example as real (ports 5432 and 3000 open to the Mac); `host.internal` is now resolved inside the rule script; directory pins must be private mounts.
+- Code, other: `--config` paths are relative to the config file; `exec` only reads a leading `--config`; `validate_config` requires digits; `go: "1.22"` downloads `1.22.0`; python falls back to the release's `python3`; rust is installed for `agent`; `init` checks the preset first; `teardown` warns in a worktree and removes `~/.aibox-data/vms/<vm>`; `status` shows the worktree mapping; `agent` is no longer in `staff`; Lima's temp config uses `mktemp -d`; tests use their own `AIBOX_DATA_DIR`.
+- Updated: [host-protection](host-protection.md), [security-model](security-model.md), [filesystem-isolation](filesystem-isolation.md), [network-isolation](network-isolation.md), [mcp-servers](mcp-servers.md), [authentication](authentication.md), [environment-variables](environment-variables.md), [provisioning](provisioning.md), [commands](commands.md), [configuration](configuration.md), [testing](testing.md), [gotchas](gotchas.md), [decisions](decisions.md), [open-work](open-work.md), [architecture](architecture.md).
+- Reviewed, no change: [worktrees](worktrees.md), [runtimes](runtimes.md), [github-access](github-access.md), [overview](overview.md).
+
 ## 2026-12-08: git worktrees and workspace folders (feat/worktree-support)
 
 - Code: worktrees share the main checkout's VM; root-only host handle (`/var/lib/aibox/host`, private); `apply_worktree_mounts` mirror-mounts `project_mirrors` at their host paths under flock and cleans up removed ones; protection scans every root at depth 6 and verifies by mount flags (fixes always-failing `setup`/`start` on OrbStack); `bin/aibox` finds `aibox.yaml` in parent folders and `exec` starts in the caller's folder; Lima refuses worktrees. New `tests/test_worktree.bats`.

@@ -57,23 +57,53 @@ apply_network_rules() {
     # Build a flat list of iptables commands — no subshells, no dynamic resolution inside VM
     local rules=()
 
-    # Base rules
+    # DNS only to the resolvers the VM is configured with (not port 53 on any host, which
+    # is an open TCP/UDP channel). If none can be read, fall back to any resolver.
+    local resolvers r dns4=() dns6=()
+    resolvers=$(vm_exec "${vm_name}" "${runtime}" bash -c \
+        "cat /etc/resolv.conf /run/systemd/resolve/resolv.conf 2>/dev/null | awk '\$1 == \"nameserver\" {print \$2}' | sort -u" 2>/dev/null || true)
+    while IFS= read -r r; do
+        r="${r%%\%*}"   # drop an IPv6 zone id
+        if [[ "${r}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then dns4+=("${r}")
+        elif [[ "${r}" =~ ^[0-9a-fA-F:]+$ && "${r}" == *:* ]]; then dns6+=("${r}")
+        fi
+    done <<< "${resolvers}"
+    local dns_any=0
+    [[ $(( ${#dns4[@]} + ${#dns6[@]} )) -eq 0 ]] && dns_any=1
+
+    # Base rules. The chain policy is DROP, set before the flush, so there is no moment
+    # with an open network while rules are rebuilt (sessions may be running), and
+    # protocols other than TCP/UDP (ICMP tunnels) are denied too.
+    rules+=("sudo iptables -P OUTPUT DROP")
     rules+=("sudo iptables -F OUTPUT 2>/dev/null || true")
     rules+=("sudo iptables -A OUTPUT -o lo -j ACCEPT")
     rules+=("sudo iptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT")
-    rules+=("sudo iptables -A OUTPUT -p udp --dport 53 -j ACCEPT")
-    rules+=("sudo iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+    if [[ "${dns_any}" == 1 ]]; then
+        rules+=("sudo iptables -A OUTPUT -p udp --dport 53 -j ACCEPT")
+        rules+=("sudo iptables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+    fi
+    for r in ${dns4[@]+"${dns4[@]}"}; do
+        rules+=("sudo iptables -A OUTPUT -p udp -d ${r} --dport 53 -j ACCEPT")
+        rules+=("sudo iptables -A OUTPUT -p tcp -d ${r} --dport 53 -j ACCEPT")
+    done
 
     # IPv6 gets the same default-deny. Allowlisted hosts are resolved to IPv4 only, so
     # IPv6 is limited to loopback, DNS, ICMPv6 (neighbor discovery needs it) and host
     # services. Rules are inserted in order: these base rules, accepts, then REJECT last.
     local rules6=()
+    rules6+=("sudo ip6tables -P OUTPUT DROP")
     rules6+=("sudo ip6tables -F OUTPUT")
     rules6+=("sudo ip6tables -A OUTPUT -o lo -j ACCEPT")
     rules6+=("sudo ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT")
     rules6+=("sudo ip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT")
-    rules6+=("sudo ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT")
-    rules6+=("sudo ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+    if [[ "${dns_any}" == 1 ]]; then
+        rules6+=("sudo ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT")
+        rules6+=("sudo ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+    fi
+    for r in ${dns6[@]+"${dns6[@]}"}; do
+        rules6+=("sudo ip6tables -A OUTPUT -p udp -d ${r} --dport 53 -j ACCEPT")
+        rules6+=("sudo ip6tables -A OUTPUT -p tcp -d ${r} --dport 53 -j ACCEPT")
+    done
 
     # Open web access (any host on 80/443), if enabled
     local web_rule
@@ -103,44 +133,49 @@ apply_network_rules() {
     custom_rules=$(parse_network_rules "${config_file}")
     if mcp_allow_enabled "${config_file}"; then
         local project_path
-        project_path=$(parse_config "${config_file}" "project_path" ".")
-        project_path="$(cd "${project_path}" && pwd)"
-        custom_rules+=$'\n'"$(mcp_server_hosts "${project_path}")"
+        project_path=$(resolve_project_path "${config_file}")
+        custom_rules+=$'\n'"$(mcp_allowed_hosts "${vm_name}" "${project_path}")"
     fi
     while IFS= read -r rule; do
         [[ -z "${rule}" ]] && continue
         local host="${rule%%:*}"
         local port="${rule##*:}"
+        if [[ ! "${host}" =~ ^[A-Za-z0-9._-]+$ || "${host}" == -* || ! "${port}" =~ ^[0-9]+$ ]]; then
+            log_warn "Ignoring network rule with an invalid host or port: ${rule//[^A-Za-z0-9._:-]/?}"
+            continue
+        fi
         local ips
         ips=$(_resolve_host "${host}")
         while IFS= read -r ip; do
-            [[ -z "${ip}" ]] && continue
+            [[ "${ip}" =~ ^[0-9.]+$ ]] || continue
             rules+=("sudo iptables -A OUTPUT -p tcp -d ${ip} --dport ${port} -j ACCEPT")
         done <<< "${ips}"
     done <<< "${custom_rules}"
 
-    # Host service forwarding — use OrbStack's host.internal (IPv4 + IPv6)
+    # Host service forwarding: OrbStack's host.internal (IPv4 + IPv6) and the default
+    # gateway as a fallback. host.internal is resolved by the VM's resolver, so that lookup
+    # runs inside the rule script, after the DNS rules above are in place: when the VM has
+    # just booted, the boot lockdown blocks DNS until then.
     local host_services
     host_services=$(parse_host_services "${config_file}")
-    local host_ipv4="" host_ipv6=""
+    local hs_lookup_done=0 gateway=""
     while IFS= read -r port; do
         [[ -z "${port}" ]] && continue
-        # Resolve host.internal inside the VM (OrbStack provides this)
-        if [[ -z "${host_ipv4}" ]]; then
-            local host_ips
-            host_ips=$(vm_exec "${vm_name}" "${runtime}" bash -c "getent ahosts host.internal 2>/dev/null || echo ''" 2>/dev/null)
-            host_ipv4=$(echo "${host_ips}" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-            host_ipv6=$(echo "${host_ips}" | grep -oE 'fd[0-9a-f:]+' | head -1)
+        if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
+            log_warn "Ignoring host_services entry with an invalid port"
+            continue
         fi
-        if [[ -n "${host_ipv4}" ]]; then
-            rules+=("sudo iptables -A OUTPUT -p tcp -d ${host_ipv4} --dport ${port} -j ACCEPT")
+        if [[ "${hs_lookup_done}" == 0 ]]; then
+            hs_lookup_done=1
+            # shellcheck disable=SC2016  # expanded in the VM
+            rules+=('H4=$(getent ahostsv4 host.internal 2>/dev/null | awk "NR==1 {print \$1}")')
+            # shellcheck disable=SC2016
+            rules+=('H6=$(getent ahostsv6 host.internal 2>/dev/null | awk "\$1 ~ /^fd/ {print \$1; exit}")')
+            gateway=$(vm_exec "${vm_name}" "${runtime}" bash -c "ip route | grep default | head -1" 2>/dev/null | awk '{print $3}' || true)
+            [[ "${gateway}" =~ ^[0-9.]+$ ]] || gateway=""
         fi
-        if [[ -n "${host_ipv6}" ]]; then
-            rules6+=("sudo ip6tables -A OUTPUT -p tcp -d ${host_ipv6} --dport ${port} -j ACCEPT")
-        fi
-        # Also allow via default gateway as fallback
-        local gateway
-        gateway=$(vm_exec "${vm_name}" "${runtime}" bash -c "ip route | grep default | head -1" 2>/dev/null | awk '{print $3}')
+        rules+=("[ -z \"\$H4\" ] || sudo iptables -A OUTPUT -p tcp -d \$H4 --dport ${port} -j ACCEPT")
+        rules6+=("{ [ -z \"\$H6\" ] || sudo ip6tables -A OUTPUT -p tcp -d \$H6 --dport ${port} -j ACCEPT; }")
         if [[ -n "${gateway}" ]]; then
             rules+=("sudo iptables -A OUTPUT -p tcp -d ${gateway} --dport ${port} -j ACCEPT")
         fi

@@ -13,7 +13,7 @@ for gist. `gh` picks up the token from `GH_TOKEN`.
 ## Two ways to supply the token
 
 1. **A scoped token in `.aibox-env`** (recommended): `GH_TOKEN=...`, a fine-grained PAT limited to the repos the agent should touch. It is written to `/etc/profile.d/aibox-env.sh` at start and passed through `ORBENV` at exec.
-2. **`github.use_host_token: true`** (OrbStack only). On every `exec`, aibox runs `gh auth token` on the host and passes `GH_TOKEN` only in the environment of the `orb` command, plus `ORBENV`. The token is never written to disk in the VM and never goes stale. The trade-off is that the agent gets **your full GitHub access**. With this on, `_inject_env_vars` **skips** `GH_TOKEN`/`GITHUB_TOKEN` lines from `.aibox-env`, so the host token wins.
+2. **`github.use_host_token: true`** (OrbStack only). On every `exec`, aibox runs `gh auth token` on the host and passes `GH_TOKEN` only in the environment of the `orb` command, plus `ORBENV`. The token is never written to disk in the VM and never goes stale. The trade-off is that the agent gets **your full GitHub access**. Because this key is so powerful, it matters which `aibox.yaml` is read: `exec` refuses a config the VM wasn't set up with (`require_registered_config`, see [host-protection](host-protection.md)), so the agent can't switch it on with its own file. With this on, `_inject_env_vars` **skips** `GH_TOKEN`/`GITHUB_TOKEN` lines from `.aibox-env`, so the host token wins.
 
 ## Validation
 
