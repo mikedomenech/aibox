@@ -1,7 +1,7 @@
 ---
 title: Gotchas and known issues
 sources: [lib/common.sh, lib/network.sh, lib/start.sh, lib/config.sh, lib/exec.sh, lib/protect.sh, install.sh]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Gotchas and known issues
@@ -41,8 +41,14 @@ is fixed. The fixed list at the bottom keeps the history.
 - Bash 3.2 (stock macOS): no associative arrays, no `${var,,}`, no `mapfile`. An empty `"${arr[@]}"` is an unbound-variable error under `set -u`, so use `${arr[@]+"${arr[@]}"}`.
 - `((errors++))` returns 1 when `errors` is 0. It's fine inside `validate_config` because `set -e` doesn't apply in that context.
 - bats: a bare `! cmd` line doesn't fail a test. Write `! cmd || false`.
+- OrbStack mounts use **shared propagation**. A bind of `/mnt/mac` joins its peer group, so later mounts on `/mnt/mac` (the hiding tmpfs) appear on the bind too. `mount --make-private` binds you need to keep. See [worktrees](worktrees.md).
+- `findmnt -T` and `--mountpoint` list stacked mounts bottom-up. The effective one is the **last** line (`tail -1`).
+- On OrbStack's virtiofs, `test -w` (access(2)) says a read-only bind mount is writable. Check mount flags instead.
 
 ## Fixed
+
+- 2026-12-08: `setup`/`start` always failed with "Could not make .git and aibox config read-only" on OrbStack: the protection worked but its `test -w` check gave false alarms. It now checks mount flags. See [host-protection](host-protection.md).
+- 2026-12-08: git didn't work in linked worktrees inside the VM, and each worktree got its own VM. See [worktrees](worktrees.md).
 
 - 2026-12-04: IPv6 egress wasn't default-denied. Now ip6tables REJECT. See [network-isolation](network-isolation.md).
 - 2026-12-04: The Claude token was written to host `~/.claude/.credentials.json` with mode 644. It is now VM-only.

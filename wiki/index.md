@@ -1,7 +1,7 @@
 ---
 title: aibox wiki index
 sources: []
-updated: 2026-12-04
+updated: 2026-12-08
 ---
 
 # aibox wiki
@@ -26,6 +26,7 @@ This is the LLM-maintained knowledge base for aibox. The rules for maintaining i
 - [environment-variables](environment-variables.md): pass-through, static and `.aibox-env`; profile.d vs ORBENV
 - [provisioning](provisioning.md): what `setup` installs and in what order
 - [runtimes](runtimes.md): OrbStack vs Lima capability matrix
+- [worktrees](worktrees.md): git worktrees and workspace folders: shared VM, root-only host handle, mirror mounts, config found in parent folders
 
 ## Reference
 

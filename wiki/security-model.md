@@ -38,7 +38,7 @@ in the VM.
 
 These are covered in detail in [gotchas](gotchas.md) and [host-protection](host-protection.md).
 
-- **OrbStack root can undo it all.** The host is still mounted under the tmpfs overlays, and the read-only binds are VM mounts. The barrier is that `agent` has no sudo. Lima is stronger because the host is never mounted.
+- **OrbStack root can undo it all.** The host is still mounted under the tmpfs overlays and at the root-only handle `/var/lib/aibox/host` (used for [worktrees](worktrees.md)), and the read-only binds are VM mounts. The barrier is that `agent` has no sudo. Lima is stronger because the host is never mounted.
 - **OrbStack forwards the host SSH agent** into every machine (`SSH_AUTH_SOCK=/opt/orbstack-guest/run/host-ssh-agent.sock`, mode 660, owned by the default user and the `orbstack` group). `agent` gets `Permission denied` (checked 2026-12-06), so it can't use your SSH keys. Never add `agent` to the `orbstack` group or the default user's group.
 - **DNS is open** (udp/tcp 53 to any destination), so DNS tunneling is possible.
 - **Allowlists are by IP.** Shared CDN IPs, such as GitHub's or Fastly's, allow any host on the same IP.

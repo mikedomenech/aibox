@@ -42,8 +42,11 @@ cmd_exec() {
     local project_path
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
+    require_worktree_runtime "${project_path}" "${runtime}"
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    local workdir
+    workdir=$(vm_workdir "${project_path}")
 
     if ! vm_is_running "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' is not running. Run 'aibox start' first."
@@ -56,6 +59,15 @@ cmd_exec() {
         log_warn "VM protections are missing (VM was restarted outside aibox). Re-applying..."
         _secure_vm "${vm_name}" "${runtime}" "${config_file}" "${project_path}" >/dev/null
         log_success "Protections restored."
+    fi
+
+    # Mirror the project (or this worktree and its shared .git) at its Mac path, on demand:
+    # another worktree may have started the VM, or this one was created since. No restart.
+    local mirrors=() m
+    while IFS= read -r m; do [[ -n "${m}" ]] && mirrors+=("${m}"); done <<< "$(project_mirrors "${project_path}")"
+    if [[ "${runtime}" == orbstack && ${#mirrors[@]} -gt 0 ]] && ! apply_worktree_mounts "${vm_name}" "${mirrors[@]}" >/dev/null; then
+        log_error "Could not mount this worktree in the VM. Try: aibox stop && aibox start"
+        exit 3
     fi
 
     # Re-protect host-run files on every exec (cheap, idempotent): covers repos and config
@@ -139,7 +151,7 @@ cmd_exec() {
             local orb_bin
             orb_bin=$(command -v orb)
             env ${env_pairs[@]+"${env_pairs[@]}"} ORBENV="${orbenv_names}" \
-                "${orb_bin}" run -m "${vm_name}" -u agent -w /workspace "$@" || exit_code=$?
+                "${orb_bin}" run -m "${vm_name}" -u agent -w "${workdir}" "$@" || exit_code=$?
             ;;
         lima)
             limactl shell --workdir /workspace "${vm_name}" -- sudo -u agent "$@" || exit_code=$?

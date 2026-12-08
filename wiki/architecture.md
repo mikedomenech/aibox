@@ -1,7 +1,7 @@
 ---
 title: Architecture and code map
 sources: [bin/aibox, lib/common.sh, lib/config.sh, lib/start.sh, lib/setup.sh, lib/exec.sh, lib/protect.sh, install.sh]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Architecture and code map

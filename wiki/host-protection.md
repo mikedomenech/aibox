@@ -1,7 +1,7 @@
 ---
 title: Protecting the host from agent-written code
 sources: [lib/protect.sh, lib/config.sh, lib/exec.sh, lib/start.sh, tests/test_protect.bats, tests/test_isolation.bats]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Protecting the host from agent-written code
@@ -29,10 +29,10 @@ aibox's own source, `.git/config`, `.aibox-env` and the host's `~/.claude/settin
 A root script (`_PROTECT_SCRIPT`) runs in the VM on every `start` (through `_secure_vm`) and on
 **every `exec`**, so repos created since the last command are covered.
 
-- It finds `.git` dirs under `/workspace` (maxdepth 4, pruning `node_modules`, `.venv`, `venv`, `target` and `dist`). For each one it protects `hooks/`, every `config` and `config.worktree` (including submodules under `modules/` and `worktrees/`), and a `core.hooksPath` dir.
+- It scans each **root**: `/workspace` plus the mirrored paths from `project_mirrors` (a read-only bind covers one mount point, so a file reachable through `/workspace` and a mirror is protected at both; see [worktrees](worktrees.md)). It finds `.git` dirs under each root (maxdepth 6, so worktrees kept in `.worktrees/<repo>/<branch>` are reached; pruning `node_modules`, `.venv`, `venv`, `target` and `dist`). For each one it protects `hooks/`, every `config` and `config.worktree` (including submodules under `modules/` and `worktrees/`), and a `core.hooksPath` dir.
 - It finds `aibox.yaml` (read-only), `.aibox-env` (hidden), `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json` (read-only), plus a custom `env_file` passed as an extra arg (hidden).
 - Read-only means `mount --bind p p && mount -o remount,bind,ro p`. Hidden means binding an empty root-owned mode-000 file (`/var/lib/aibox/empty`) over the file. Already-mounted paths are skipped. A bound file can't be deleted or renamed (EBUSY), so the agent can't swap it for a symlink.
-- It **verifies as `agent`** (`test -w` / `test -r`) and exits 1 if anything is still writable or readable. `_secure_vm` exits 3. `exec` refuses to run the command.
+- It **verifies** each read-only path by its mount flags (`findmnt --mountpoint`, must include `ro`), and hidden files as `agent` with `test -r`. It exits 1 if anything is still writable or readable. (`test -w` was used until 2026-12-08, but on OrbStack's virtiofs it reports read-only binds as writable, so `setup`/`start` always failed.) `_secure_vm` exits 3. `exec` refuses to run the command.
 - It prints `repos=N paths=M`. `start` shows "✓ Host-run files protected — N git repo(s)".
 
 Config: `protect.git` (default `true`) and `protect.claude_settings` (default `true`).
