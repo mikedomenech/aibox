@@ -51,6 +51,9 @@ always the host.
 These are listed in [security-model](security-model.md) and [gotchas](gotchas.md): DNS is open,
 and matching is by IP, not hostname.
 
+Rules are per VM. Since worktrees share their repo's VM, and a folder-level `aibox.yaml` gives
+several repos one VM, they all share one allowlist: the union of what those repos need.
+
 ## Adding a default host
 
 1. Add `"host:port"` to `DEFAULT_ALLOWED_HOSTS`.

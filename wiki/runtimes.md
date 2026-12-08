@@ -1,7 +1,7 @@
 ---
 title: VM runtimes (OrbStack vs Lima)
 sources: [lib/common.sh, lib/setup.sh, specs/research.md]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # VM runtimes: OrbStack vs Lima
@@ -20,11 +20,12 @@ limited. See `specs/research.md`.
 | `claude.share_history` | Yes | No |
 | `.claude.json` copy | Yes | Yes |
 | Host-run file protection | Yes | Yes |
+| Git worktrees ([worktrees](worktrees.md)) | Yes (mirror mounts) | No: refused from a linked worktree |
 | `github.use_host_token` | Yes | No (warns) |
 | Env via `ORBENV` on exec | Yes | No **(gap)** |
 | `host.internal` for host services | Yes | Gateway fallback only |
 | CPU/memory/disk limits | **Ignored.** OrbStack manages resources engine-wide | Applied from config |
-| Run as agent | `orb run -m <vm> -u agent -w /workspace` | `limactl shell --workdir /workspace <vm> -- sudo -u agent` |
+| Run as agent | `orb run -m <vm> -u agent -w <vm_workdir>` | `limactl shell --workdir /workspace <vm> -- sudo -u agent` |
 
 In practice OrbStack is the primary, well-exercised path, and Lima is less tested **(unverified;
 recent PRs only exercised OrbStack)**. Whenever you change a runtime-specific `case`, check the

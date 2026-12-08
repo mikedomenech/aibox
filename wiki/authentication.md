@@ -1,7 +1,7 @@
 ---
 title: Claude authentication and config in the VM
 sources: [lib/start.sh, lib/exec.sh, lib/init.sh]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Claude authentication and config in the VM

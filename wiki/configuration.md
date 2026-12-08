@@ -8,6 +8,12 @@ updated: 2026-12-08
 
 Template: `templates/aibox.yaml`. `aibox init` copies it, optionally with a preset applied.
 
+Which file: `--config <path>` if given, else the nearest `aibox.yaml` in the current directory
+or a parent (`bin/aibox` → `_enter_config_dir`). When found this way, aibox runs from that file's
+folder, so `project_path` and relative paths resolve from there (with `--config` they resolve from
+the current directory). Put it at the top of a folder of repos to give them one VM;
+`protect.*` then covers every repo and worktree in it, down to depth 6. See [worktrees](worktrees.md).
+
 ## Keys actually read by code
 
 | Key | Default | Used by |

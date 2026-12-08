@@ -9,6 +9,15 @@ updated: 2026-12-08
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
 
+## 2026-12-08: git worktrees and workspace folders (feat/worktree-support)
+
+- Code: worktrees share the main checkout's VM; root-only host handle (`/var/lib/aibox/host`, private); `apply_worktree_mounts` mirror-mounts `project_mirrors` at their host paths under flock and cleans up removed ones; protection scans every root at depth 6 and verifies by mount flags (fixes always-failing `setup`/`start` on OrbStack); `bin/aibox` finds `aibox.yaml` in parent folders and `exec` starts in the caller's folder; Lima refuses worktrees. New `tests/test_worktree.bats`.
+- New page: [worktrees](worktrees.md).
+- Updated: [host-protection](host-protection.md), [filesystem-isolation](filesystem-isolation.md), [security-model](security-model.md), [commands](commands.md), [runtimes](runtimes.md), [gotchas](gotchas.md), [decisions](decisions.md), [index](index.md).
+- Also updated: [overview](overview.md), [configuration](configuration.md) (config found in parent folders), [network-isolation](network-isolation.md) (shared allowlist).
+- Reviewed, no change: [architecture](architecture.md), [authentication](authentication.md), [environment-variables](environment-variables.md), [github-access](github-access.md), [mcp-servers](mcp-servers.md), [provisioning](provisioning.md), [open-work](open-work.md).
+- VM behavior verified by hand on OrbStack (see [worktrees](worktrees.md) → Testing).
+
 ## 2026-12-08: `network.allow_web` (#16)
 
 - Code: `web_allow_rules` in `lib/network.sh` adds TCP 80/443 ACCEPT to any destination (iptables and ip6tables) when `network.allow_web: true`. `aibox status` shows it. Template and README document it. New `tests/test_web.bats`.

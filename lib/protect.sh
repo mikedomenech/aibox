@@ -27,12 +27,19 @@
 # shellcheck source=config.sh
 source "${LIB_DIR}/config.sh"
 
-# Root script run in the VM. Args: protect_git protect_claude_settings [extra hidden file]...
+# Root script run in the VM. Args: protect_git protect_claude_settings [root]... -- [extra hidden file]...
+# Roots are the trees to scan: /workspace plus the mirrors (project_mirrors). Depth 6 reaches
+# worktrees kept inside the project (.worktrees/<repo>/<branch>/.claude/settings.json). A
+# read-only bind applies to one mount point only, so each mirror of the same files needs
+# its own protection.
 # Prints "repos=N paths=M" on success. Exits 1 if anything is still writable by agent.
 # shellcheck disable=SC2016  # expanded in the VM, not here
 _PROTECT_SCRIPT='
 protect_git="$1"; protect_claude="$2"; shift 2
-ws=/workspace
+roots=()
+while [ $# -gt 0 ] && [ "$1" != -- ]; do roots+=("$1"); shift; done
+[ "${1:-}" = -- ] && shift
+[ ${#roots[@]} -gt 0 ] || roots=(/workspace)
 empty=/var/lib/aibox/empty
 install -d -m 700 /var/lib/aibox
 [ -f "$empty" ] || { : > "$empty"; chmod 000 "$empty"; }
@@ -57,6 +64,8 @@ hide() {
 
 prune="-name node_modules -o -name .venv -o -name venv -o -name target -o -name dist"
 
+for ws in "${roots[@]}"; do
+[ -d "$ws" ] || continue
 if [ "$protect_git" = true ]; then
     while IFS= read -r g; do
         repos=$((repos + 1))
@@ -72,7 +81,7 @@ if [ "$protect_git" = true ]; then
             case "$hp" in /*) ;; *) hp="$(dirname "$g")/$hp" ;; esac
             ro "$hp"
         fi
-    done < <(find "$ws" -maxdepth 4 \( $prune \) -prune -o -name .git -type d -print -prune)
+    done < <(find "$ws" -maxdepth 6 \( $prune \) -prune -o -name .git -type d -print -prune)
 fi
 
 while IFS= read -r f; do
@@ -82,14 +91,20 @@ while IFS= read -r f; do
         */.claude/settings.json|*/.claude/settings.local.json|*/.mcp.json)
             [ "$protect_claude" = true ] && ro "$f" ;;
     esac
-done < <(find "$ws" -maxdepth 4 \( $prune -o -name .git \) -prune -o -type f \
+done < <(find "$ws" -maxdepth 6 \( $prune -o -name .git \) -prune -o -type f \
     \( -name aibox.yaml -o -name .aibox-env -o -name .mcp.json \
        -o -path "*/.claude/settings.json" -o -path "*/.claude/settings.local.json" \) -print)
+done
 for f in "$@"; do hide "$f"; done
 
-# Verify from the agent'"'"'s side
+# Verify. Check the mount flag, not `test -w`: on OrbStack'"'"'s virtiofs, access(2) reports
+# read-only bind mounts as writable even though writes fail with EROFS.
 for p in ${ro_paths[@]+"${ro_paths[@]}"}; do
-    if sudo -u agent test -w "$p"; then echo "still writable: $p" >&2; fail=1; fi
+    opts=$(findmnt -n -o OPTIONS --mountpoint "$p" 2>/dev/null | tail -1)
+    case ",$opts," in
+        *,ro,*) ;;
+        *) echo "still writable: $p" >&2; fail=1 ;;
+    esac
 done
 for p in ${hidden_paths[@]+"${hidden_paths[@]}"}; do
     if sudo -u agent test -r "$p" && [ -s "$p" ]; then echo "still readable: $p" >&2; fail=1; fi
@@ -101,26 +116,33 @@ echo "repos=$repos paths=$(( ${#ro_paths[@]} + ${#hidden_paths[@]} ))"
 # Apply the protections. Prints a one-line summary; returns 1 if anything failed.
 apply_project_protection() {
     local vm_name="$1" runtime="$2" config_file="$3" project_path="$4"
+    # Trees to protect: /workspace, plus the mirrored .git dir and worktree for a worktree
+    local roots=(/workspace) m
+    while IFS= read -r m; do [[ -n "${m}" ]] && roots+=("${m}"); done <<< "$(project_mirrors "${project_path}")"
 
     local protect_git protect_claude
     protect_git=$(parse_config "${config_file}" "protect.git" "true")
     protect_claude=$(parse_config "${config_file}" "protect.claude_settings" "true")
 
     # A custom env_file inside the project is hidden too (the default .aibox-env is
-    # found by name). Map its host path to /workspace/…
+    # found by name). Map its host path to the project's path in the VM
     local extra=()
     local env_file env_abs
     env_file=$(config_env_file "${config_file}")
     if [[ -n "${env_file}" && -f "${env_file}" ]]; then
         env_abs="$(cd -P "$(dirname "${env_file}")" && pwd)/$(basename "${env_file}")"
+        local proj_phys vm_dir
+        proj_phys="$(cd -P "${project_path}" && pwd)"
+        vm_dir=$(vm_workdir "${project_path}")
         case "${env_abs}" in
-            "${project_path}"/*) extra+=("/workspace/${env_abs#"${project_path}"/}") ;;
+            "${proj_phys}"/*) extra+=("${vm_dir}/${env_abs#"${proj_phys}"/}") ;;
+            "${project_path}"/*) extra+=("${vm_dir}/${env_abs#"${project_path}"/}") ;;
         esac
     fi
 
     local out
     out=$(vm_exec "${vm_name}" "${runtime}" sudo bash -c "${_PROTECT_SCRIPT}" aibox-protect \
-        "${protect_git}" "${protect_claude}" ${extra[@]+"${extra[@]}"} 2>&1) || {
+        "${protect_git}" "${protect_claude}" "${roots[@]}" -- ${extra[@]+"${extra[@]}"} 2>&1) || {
         printf '%s\n' "${out}" >&2
         return 1
     }

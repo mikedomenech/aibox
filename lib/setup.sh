@@ -45,8 +45,13 @@ cmd_setup() {
     local project_path
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
+    require_worktree_runtime "${project_path}" "${runtime}"
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    # In a worktree, the VM belongs to the main checkout: /workspace is the main checkout
+    # and the worktree is mirror-mounted at its own path (see worktree_info)
+    local repo_path
+    repo_path=$(repo_main_path "${project_path}")
 
     # Check if already exists
     if vm_exists "${vm_name}" "${runtime}"; then
@@ -57,7 +62,8 @@ cmd_setup() {
 
     log_info "Setting up VM '${vm_name}'..."
     log_step "Runtime: ${runtime}"
-    log_step "Project: ${project_path} → /workspace"
+    log_step "Project: ${repo_path} → /workspace"
+    [[ "${repo_path}" != "${project_path}" ]] && log_step "Worktree: ${project_path} → $(vm_workdir "${project_path}")"
 
     # Read resource limits
     local cpu memory disk
@@ -70,7 +76,7 @@ cmd_setup() {
     # Create VM
     case "${runtime}" in
         orbstack)
-            _setup_orbstack "${vm_name}" "${project_path}" "${cpu}" "${memory}" "${disk}"
+            _setup_orbstack "${vm_name}" "${repo_path}" "${cpu}" "${memory}" "${disk}"
             ;;
         lima)
             _setup_lima "${vm_name}" "${project_path}" "${cpu}" "${memory}" "${disk}" "${config_file}"

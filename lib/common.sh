@@ -92,6 +92,8 @@ get_vm_name() {
     local runtime="${2:-}"
     local abs_path
     abs_path="$(cd "${project_path}" && pwd)"
+    # All worktrees of a repo share the main checkout's VM (see worktree_info)
+    abs_path="$(repo_main_path "${abs_path}")"
     local dir_name
     dir_name="$(basename "${abs_path}")"
     # Sanitize: lowercase, replace non-alphanumeric with hyphens
@@ -106,6 +108,77 @@ get_vm_name() {
         name="${base}"
     fi
     echo "${name}"
+}
+
+# --- Git worktrees ---
+#
+# A linked worktree (`git worktree add`) has a .git *file* pointing at
+# <main checkout>/.git/worktrees/<name>, an absolute host path. For git to work in the VM,
+# that common .git dir must exist at the same path inside the VM. aibox therefore runs every
+# worktree of a repo in the main checkout's VM and mirror-mounts the common .git dir and the
+# worktree at their host paths (apply_worktree_mounts). See wiki/worktrees.md.
+#
+# worktree_info <dir>: if <dir> is the top of a linked worktree of a non-bare repo, print
+# three lines (physical paths): the main checkout, the common .git dir, the worktree.
+# Returns 1 otherwise (plain repo, main checkout, bare repo, not a repo, subdirectory).
+worktree_info() {
+    local dir="$1" top git_dir common
+    top=$(git -C "${dir}" rev-parse --path-format=absolute --show-toplevel 2>/dev/null) || return 1
+    [[ "$(cd -P "${dir}" && pwd)" == "${top}" ]] || return 1
+    git_dir=$(git -C "${dir}" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+    common=$(git -C "${dir}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    [[ "${git_dir}" != "${common}" && "$(basename "${common}")" == .git ]] || return 1
+    printf '%s\n%s\n%s\n' "${common%/.git}" "${common}" "${top}"
+}
+
+# The main checkout for a worktree, or the path itself.
+repo_main_path() {
+    local main
+    main=$(worktree_info "$1" | sed -n 1p)
+    echo "${main:-$1}"
+}
+
+# Host paths to mirror into the VM for <dir>: the common .git dir and the worktree.
+# Empty unless <dir> is a linked worktree.
+worktree_mirrors() {
+    worktree_info "$1" | sed -n '2,3p'
+}
+
+# Host paths to mirror into the VM so absolute git pointers resolve. For a linked worktree:
+# its common .git dir and the worktree. Otherwise the project itself, so worktrees kept
+# inside the project (e.g. <project>/.worktrees/<repo>/<branch>) work too: their .git files
+# point at <project>/<repo>/.git/worktrees/... by host path.
+project_mirrors() {
+    local project_path="$1"
+    if worktree_info "${project_path}" >/dev/null; then
+        worktree_mirrors "${project_path}"
+    else
+        (cd -P "${project_path}" && pwd)
+    fi
+}
+
+# Where commands run inside the VM: /workspace (or, for a linked worktree, its own path),
+# plus the caller's position inside the project when aibox was run from a subfolder
+# (AIBOX_CALLER_DIR, set by bin/aibox).
+vm_workdir() {
+    local project_path="$1" base proj caller="${AIBOX_CALLER_DIR:-}"
+    base=$(worktree_info "${project_path}" | sed -n 3p)
+    base="${base:-/workspace}"
+    proj="$(cd -P "${project_path}" && pwd)"
+    case "${caller}" in
+        "${proj}"/*) echo "${base}/${caller#"${proj}"/}" ;;
+        *) echo "${base}" ;;
+    esac
+}
+
+# Worktrees rely on OrbStack (Lima's mounts are fixed when the VM is created).
+require_worktree_runtime() {
+    local project_path="$1" runtime="$2"
+    if [[ "${runtime}" != "orbstack" ]] && worktree_info "${project_path}" >/dev/null; then
+        log_error "This is a git worktree. aibox supports worktrees only with OrbStack."
+        log_error "Run aibox from the main checkout ($(repo_main_path "${project_path}")) instead."
+        exit 1
+    fi
 }
 
 # Detect which VM runtime is available
@@ -289,6 +362,25 @@ apply_fs_isolation() {
             rm -f \"\${hist_marker}\"
         fi
 
+        # Root-only handle to the host, kept so worktrees can be mounted later without a
+        # restart (apply_worktree_mounts). /var/lib/aibox is mode 700 root: agent can't
+        # traverse it. Must be bound before /mnt/mac is hidden; if it's missing afterwards
+        # (VM secured by an older aibox), exit 42 so the caller restarts the VM.
+        install -d -m 700 /var/lib/aibox
+        mkdir -p /var/lib/aibox/host
+        # OrbStack's mounts are shared: a plain bind joins /mnt/mac's peer group, and the
+        # tmpfs that hides /mnt/mac would then cover the handle too. Peel off any such tmpfs
+        # (left by an earlier run) and make the handle private before hiding anything.
+        while [ \"\$(findmnt -n -o FSTYPE --mountpoint /var/lib/aibox/host 2>/dev/null | tail -1)\" = tmpfs ]; do
+            umount /var/lib/aibox/host
+        done
+        if ! mountpoint -q /var/lib/aibox/host; then
+            top=\$(findmnt -n -o FSTYPE --mountpoint /mnt/mac 2>/dev/null | tail -1)
+            if [ \"\${top}\" = tmpfs ]; then exit 42; fi
+            mount --bind /mnt/mac /var/lib/aibox/host
+        fi
+        mount --make-private /var/lib/aibox/host
+
         # Hide every host mount behind an empty, mode-000 tmpfs (unless it already is)
         for m in ${host_mounts}; do
             [ -d \"\${m}\" ] || continue
@@ -319,10 +411,63 @@ check_fs_isolation() {
         for m in ${host_mounts}; do
             if [ -d \"\${m}\" ] && ls \"\${m}\" >/dev/null 2>&1; then exit 1; fi
         done
+        # The root-only host handle must stay out of reach
+        if ls /var/lib/aibox/host >/dev/null 2>&1; then exit 1; fi
         # ~/.claude must be VM-local, never the host's (a reboot of an older VM re-binds it)
         if mountpoint -q /home/agent/.claude; then exit 1; fi
         exit 0
     " 2>/dev/null
+}
+
+# Mirror-mount host paths (worktree_mirrors) at the same paths inside the VM, from the
+# root-only handle. Idempotent and safe to run concurrently (flock). Also unmounts mirrors
+# whose host path is gone (removed worktrees). Parent dirs created on the hiding tmpfs are
+# mode 111: traversable, not listable. OrbStack only.
+# shellcheck disable=SC2016  # expanded in the VM, not here
+_WORKTREE_MOUNT_SCRIPT='
+set -e
+h=/var/lib/aibox/host
+reg=/var/lib/aibox/mirrors
+mountpoint -q "$h" || { echo "host handle missing" >&2; exit 1; }
+exec 9>/var/lib/aibox/mirrors.lock
+flock 9
+touch "$reg"
+# Drop mirrors whose host path no longer exists
+keep=$(mktemp)
+while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    if [ -d "$h$m" ]; then echo "$m" >> "$keep"
+    elif mountpoint -q "$m"; then umount -l "$m"; fi
+done < "$reg"
+mv "$keep" "$reg"
+for p in "$@"; do
+    case "$p" in /*) ;; *) echo "not absolute: $p" >&2; exit 1 ;; esac
+    [ -d "$h$p" ] || { echo "not found on host: $p" >&2; exit 1; }
+    # Create missing parents. Inside the hidden host trees (tmpfs, mode 000) make each
+    # parent execute-only, so the agent can reach the mirror but list nothing. Re-applied
+    # every time. findmnt lists stacked mounts bottom-up: the top one (tail) is what counts.
+    d=""
+    for part in $(echo "${p#/}" | tr "/" " "); do
+        d="$d/$part"
+        [ "$d" = "$p" ] && break
+        [ -d "$d" ] || mkdir "$d"
+        case "$d" in
+            /Users|/Users/*|/Volumes|/Volumes/*|/private|/private/*|/Library|/Library/*|/Applications|/Applications/*)
+                [ "$(findmnt -n -o FSTYPE -T "$d" | tail -1)" = tmpfs ] && chmod 111 "$d" ;;
+        esac
+    done
+    if ! mountpoint -q "$p"; then
+        mkdir -p "$p"
+        mount --bind "$h$p" "$p"
+    fi
+    grep -qxF "$p" "$reg" || echo "$p" >> "$reg"
+done
+'
+
+apply_worktree_mounts() {
+    local vm_name="$1"; shift
+    [[ $# -gt 0 ]] || return 0
+    orb run -m "${vm_name}" sudo bash -c "${_WORKTREE_MOUNT_SCRIPT}" aibox-mirror "$@"
 }
 
 # Verify the default-deny network rules are in place, for IPv4 and (if the VM has an

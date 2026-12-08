@@ -147,6 +147,18 @@ aibox status                       # check VM state
 aibox stop && aibox teardown       # clean up
 ```
 
+Commands other than `init` use the nearest `aibox.yaml` in the current folder or a parent (like
+git does with `.git`), and `exec` starts in the matching folder inside the VM. Put `aibox.yaml`
+at the top of a folder of repos to give them all one VM.
+
+### Git worktrees (OrbStack)
+
+Run aibox from a linked worktree (`git worktree add`) and it uses the main checkout's VM. git
+works inside the VM, and several worktrees can run agents at the same time. Worktrees kept inside
+a folder with its own `aibox.yaml` (e.g. `.worktrees/<repo>/<branch>`) work too. `.git/config`
+stays read-only in the VM, so push with `git push origin HEAD` rather than `git push -u`. Lima
+doesn't support worktrees.
+
 ## Prerequisites
 
 One of:
@@ -223,6 +235,7 @@ Anything else you run on your Mac from an agent-edited project (npm scripts, Mak
 
 - macOS only (Apple Silicon and Intel)
 - OrbStack mounts the host filesystem (`/mnt/mac`, `/Users`, …) into every machine and re-creates those mounts on each boot. aibox hides them behind empty tmpfs overlays and re-applies (and verifies) them on every `start` and `exec`, so a VM that OrbStack restarted on its own is re-secured before any command runs. A process with root in the VM could still unmount them; the agent user has no sudo. Use Lima for stronger isolation.
+- Git worktrees need OrbStack. To mount them, aibox keeps a root-only handle to the host mount (`/var/lib/aibox/host`); the agent user can't open it.
 - Network rules use iptables (IPv4) and ip6tables (IPv6) inside the VM. Hostnames are resolved to IPv4 addresses on the host at every `start`; run `aibox start` again if a host's IPs change. DNS to any resolver is allowed.
 
 ## Contributing

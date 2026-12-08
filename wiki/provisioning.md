@@ -1,7 +1,7 @@
 ---
 title: Provisioning
 sources: [lib/setup.sh, lib/start.sh, templates/aibox.yaml, tests/test_setup.bats]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Provisioning (`_provision_vm`)

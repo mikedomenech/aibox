@@ -1,7 +1,7 @@
 ---
 title: Environment variables
 sources: [lib/start.sh, lib/exec.sh, lib/config.sh, lib/protect.sh, lib/init.sh, .gitignore]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Environment variables

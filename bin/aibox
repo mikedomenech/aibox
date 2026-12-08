@@ -44,6 +44,20 @@ Documentation: see README.md in the aibox install source
 EOF
 }
 
+# Find aibox.yaml in the current directory or the nearest parent, the way git finds .git,
+# and run the command from there. AIBOX_CALLER_DIR keeps where the user was, so `exec`
+# starts in the matching folder inside the VM (vm_workdir). Skipped with --config.
+_enter_config_dir() {
+    local arg d
+    for arg in "$@"; do [[ "${arg}" == --config ]] && return 0; done
+    AIBOX_CALLER_DIR="$(pwd -P)"
+    export AIBOX_CALLER_DIR
+    d="${AIBOX_CALLER_DIR}"
+    while [[ ! -f "${d}/aibox.yaml" && "${d}" != / ]]; do d="$(dirname "${d}")"; done
+    [[ -f "${d}/aibox.yaml" && "${d}" != "${AIBOX_CALLER_DIR}" ]] && cd "${d}"
+    return 0
+}
+
 main() {
     if [[ $# -eq 0 ]]; then
         usage
@@ -52,6 +66,10 @@ main() {
 
     local command="$1"
     shift
+
+    case "${command}" in
+        setup|start|stop|teardown|status|exec) _enter_config_dir "$@" ;;
+    esac
 
     case "${command}" in
         init)

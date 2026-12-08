@@ -27,8 +27,10 @@ aibox start     # (re)secure VM, sync creds, inject env, check GitHub token
 aibox exec claude
 ```
 
-Every command except `init` reads `aibox.yaml` from the current directory. See
-[configuration](configuration.md) and [commands](commands.md).
+Every command except `init` reads the nearest `aibox.yaml`, in the current directory or a parent,
+and `exec` starts in the matching subfolder inside the VM. One `aibox.yaml` can therefore cover a
+single repo or a folder of repos, and git worktrees work on OrbStack. See
+[configuration](configuration.md), [commands](commands.md) and [worktrees](worktrees.md).
 
 ## Threat model in one line
 

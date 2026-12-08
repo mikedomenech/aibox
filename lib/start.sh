@@ -39,6 +39,7 @@ cmd_start() {
     local project_path
     project_path=$(parse_config "${config_file}" "project_path" ".")
     project_path="$(cd "${project_path}" && pwd)"
+    require_worktree_runtime "${project_path}" "${runtime}"
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
 
@@ -97,8 +98,9 @@ _secure_vm() {
         local rc=0
         apply_fs_isolation "${vm_name}" "${project_path}" "${history_src}" >/dev/null 2>&1 || rc=$?
         if [[ "${rc}" -eq 42 ]]; then
-            # Host is already hidden, so the history folder can't be attached in place
-            log_warn "Restarting the VM once to attach the history folder (sessions running in it will end)..."
+            # Host is already hidden, so the history folder or the host handle (for
+            # worktrees) can't be attached in place. Happens once when upgrading a VM.
+            log_warn "Restarting the VM once to finish upgrading its mounts (sessions running in it will end)..."
             { orb stop "${vm_name}" && orb start "${vm_name}"; } >/dev/null 2>&1 &&
                 vm_health_check "${vm_name}" "${runtime}" || {
                 log_error "VM restart failed. Run: aibox stop && aibox start"
@@ -112,6 +114,16 @@ _secure_vm() {
             exit 3
         fi
         log_check "Filesystem isolated" "host files hidden"
+
+        local mirrors=() m
+        while IFS= read -r m; do [[ -n "${m}" ]] && mirrors+=("${m}"); done <<< "$(project_mirrors "${project_path}")"
+        if [[ ${#mirrors[@]} -gt 0 ]]; then
+            if ! apply_worktree_mounts "${vm_name}" "${mirrors[@]}" >/dev/null; then
+                log_error "Could not mount this worktree and its repo's .git in the VM."
+                exit 3
+            fi
+            log_check "Project mirrored" "at its Mac path, so git worktrees resolve"
+        fi
     fi
 
     local protected

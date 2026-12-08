@@ -1,7 +1,7 @@
 ---
 title: Open work
 sources: [specs/spec.md, specs/tasks.md]
-updated: 2026-12-04
+updated: 2026-12-08
 ---
 
 # Open work
