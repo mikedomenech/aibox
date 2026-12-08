@@ -1,7 +1,7 @@
 ---
 title: Configuration (aibox.yaml)
 sources: [lib/config.sh, lib/protect.sh, templates/aibox.yaml, lib/init.sh, specs/contracts/config-schema.md]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Configuration: `aibox.yaml`
@@ -16,6 +16,7 @@ Template: `templates/aibox.yaml`. `aibox init` copies it, optionally with a pres
 | `project_path` | `.` | all commands; VM name + mount source |
 | `resources.cpu` / `memory` / `disk` | 4 / 4096 / 20 | validated (1–8, 512–16384, 5–100); **applied only on Lima** |
 | `network.allow_defaults` | `true` | [network-isolation](network-isolation.md) |
+| `network.allow_web` | `false` | [network-isolation](network-isolation.md) |
 | `network.allow_mcp_servers` | `false` if absent (template sets `true`) | [mcp-servers](mcp-servers.md) |
 | `network.allow[]` (`host`, `port`) | — | network rules, status |
 | `network.host_services[]` (`port`) | — | network rules, status |
@@ -60,5 +61,5 @@ edits of the template text. If you change the template's commented lines, the pr
 ## Spec drift
 
 `specs/contracts/config-schema.md` predates the rename. Its `vm-config.yaml` and `.vm-env` became
-`aibox.yaml` and `.aibox-env`. It also doesn't cover `github`, `allow_mcp_servers`,
+`aibox.yaml` and `.aibox-env`. It also doesn't cover `github`, `allow_mcp_servers`, `allow_web`,
 `post_install`, `auto_update`, `claude` or `protect`. This page is the current reference.

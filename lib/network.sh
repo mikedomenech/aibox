@@ -34,6 +34,18 @@ _resolve_host() {
     fi
 }
 
+# Rules for network.allow_web: open outbound HTTP/HTTPS to any destination.
+# Other ports stay blocked by the default deny. $2 is iptables (default) or ip6tables.
+web_allow_rules() {
+    local config_file="$1"
+    local cmd="${2:-iptables}"
+    local allow_web
+    allow_web=$(parse_config "${config_file}" "network.allow_web" "false")
+    [[ "${allow_web}" == "true" ]] || return 0
+    echo "sudo ${cmd} -A OUTPUT -p tcp --dport 80 -j ACCEPT"
+    echo "sudo ${cmd} -A OUTPUT -p tcp --dport 443 -j ACCEPT"
+}
+
 apply_network_rules() {
     local vm_name="$1"
     local runtime="$2"
@@ -62,6 +74,15 @@ apply_network_rules() {
     rules6+=("sudo ip6tables -A OUTPUT -p ipv6-icmp -j ACCEPT")
     rules6+=("sudo ip6tables -A OUTPUT -p udp --dport 53 -j ACCEPT")
     rules6+=("sudo ip6tables -A OUTPUT -p tcp --dport 53 -j ACCEPT")
+
+    # Open web access (any host on 80/443), if enabled
+    local web_rule
+    while IFS= read -r web_rule; do
+        [[ -n "${web_rule}" ]] && rules+=("${web_rule}")
+    done <<< "$(web_allow_rules "${config_file}")"
+    while IFS= read -r web_rule; do
+        [[ -n "${web_rule}" ]] && rules6+=("${web_rule}")
+    done <<< "$(web_allow_rules "${config_file}" ip6tables)"
 
     # Resolve and add default allowed hosts
     if [[ "${allow_defaults}" == "true" ]]; then

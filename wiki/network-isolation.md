@@ -1,7 +1,7 @@
 ---
 title: Network isolation
-sources: [lib/network.sh, lib/mcp.sh, lib/common.sh, tests/test_network.bats, tests/test_mcp.bats, tests/test_protect.bats]
-updated: 2026-12-06
+sources: [lib/network.sh, lib/mcp.sh, lib/common.sh, tests/test_network.bats, tests/test_mcp.bats, tests/test_protect.bats, tests/test_web.bats]
+updated: 2026-12-08
 ---
 
 # Network isolation
@@ -11,11 +11,12 @@ updated: 2026-12-06
 Everything is computed **on the host** and sent to the VM as one `bash -c "rule; rule; …"` string.
 
 1. `iptables -F OUTPUT`, then ACCEPT for loopback, `ESTABLISHED,RELATED`, and DNS (udp and tcp 53, any destination).
-2. If `network.allow_defaults` (default `true`) is set: resolve each `DEFAULT_ALLOWED_HOSTS` entry with `_resolve_host`, then add `-d <ip> --dport <port> -j ACCEPT`.
-3. Custom `network.allow[]` entries from `aibox.yaml`, plus the remote MCP server hosts if `network.allow_mcp_servers` is set. See [mcp-servers](mcp-servers.md).
-4. `network.host_services[]` ports: allow to the VM's `host.internal` IPv4, its IPv6 (via `ip6tables`) and its default gateway.
-5. Default deny: `-p tcp -j DROP` and `-p udp -j DROP`.
-6. **IPv6** (`rules6`), only if the VM has an IPv6 stack (`/proc/net/if_inet6`): flush, then accept loopback, established traffic, **ICMPv6** (neighbor discovery needs it), DNS and the host-service `host.internal` IPv6, then `-p tcp -j REJECT` and `-p udp -j REJECT`. The rules are chained with `&&`, so a failure leaves the REJECT rules out and the check fails. Allowlisted hosts are IPv4-only (A records), so IPv6 is otherwise closed. REJECT rather than DROP makes clients that try IPv6 first fall back to IPv4 immediately instead of hanging.
+2. If `network.allow_web` is `true` (default `false`): `-p tcp --dport 80` and `--dport 443 -j ACCEPT` to **any** destination, for both iptables and ip6tables (`web_allow_rules`). Other ports still hit the default deny.
+3. If `network.allow_defaults` (default `true`) is set: resolve each `DEFAULT_ALLOWED_HOSTS` entry with `_resolve_host`, then add `-d <ip> --dport <port> -j ACCEPT`.
+4. Custom `network.allow[]` entries from `aibox.yaml`, plus the remote MCP server hosts if `network.allow_mcp_servers` is set. See [mcp-servers](mcp-servers.md).
+5. `network.host_services[]` ports: allow to the VM's `host.internal` IPv4, its IPv6 (via `ip6tables`) and its default gateway.
+6. Default deny: `-p tcp -j DROP` and `-p udp -j DROP`.
+7. **IPv6** (`rules6`), only if the VM has an IPv6 stack (`/proc/net/if_inet6`): flush, then accept loopback, established traffic, **ICMPv6** (neighbor discovery needs it), DNS, the `allow_web` ports (if set) and the host-service `host.internal` IPv6, then `-p tcp -j REJECT` and `-p udp -j REJECT`. The rules are chained with `&&`, so a failure leaves the REJECT rules out and the check fails. Allowlisted hosts are IPv4-only (A records), so IPv6 is otherwise closed. REJECT rather than DROP makes clients that try IPv6 first fall back to IPv4 immediately instead of hanging.
 
 `check_network_rules` checks that `-p tcp -j DROP` is in `iptables -S OUTPUT`, and, when the VM
 has IPv6, that `-p tcp -j REJECT` is in `ip6tables -S OUTPUT`.
