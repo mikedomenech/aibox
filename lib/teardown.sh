@@ -28,10 +28,10 @@ cmd_teardown() {
     runtime=$(detect_runtime "${config_runtime}") || exit 1
 
     local project_path
-    project_path=$(parse_config "${config_file}" "project_path" ".")
-    project_path="$(cd "${project_path}" && pwd)"
+    project_path=$(resolve_project_path "${config_file}") || exit 1
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    require_registered_config "${vm_name}" "${config_file}"
 
     if ! vm_exists "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' not found."
@@ -42,6 +42,9 @@ cmd_teardown() {
     if [[ "${skip_confirm}" != true ]]; then
         echo ""
         log_warn "This will destroy VM '${vm_name}' and all data inside it."
+        if worktree_info "${project_path}" >/dev/null; then
+            log_warn "This is a git worktree: the VM is shared with the main checkout and its other worktrees."
+        fi
         log_warn "Project files on the host will NOT be affected."
         echo ""
         read -rp "Are you sure? [y/N] " confirm
@@ -79,6 +82,7 @@ cmd_teardown() {
             ;;
     esac
 
+    rm -rf "$(vm_state_dir "${vm_name}")"
     log_success "VM '${vm_name}' destroyed. Project files preserved on host."
     local history_dir="${AIBOX_DATA_DIR:-${HOME}/.aibox-data}/history/${vm_name}"
     if [[ -d "${history_dir}" ]]; then

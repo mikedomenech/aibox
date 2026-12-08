@@ -37,8 +37,7 @@ cmd_start() {
 
     # Get VM name
     local project_path
-    project_path=$(parse_config "${config_file}" "project_path" ".")
-    project_path="$(cd "${project_path}" && pwd)"
+    project_path=$(resolve_project_path "${config_file}") || exit 1
     require_worktree_runtime "${project_path}" "${runtime}"
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
@@ -48,6 +47,7 @@ cmd_start() {
         log_error "VM '${vm_name}' not found. Run 'aibox setup' first."
         exit 1
     fi
+    require_registered_config "${vm_name}" "${config_file}" 1
 
     # If already running (e.g. OrbStack started it on its own), still re-apply the
     # isolation and network rules — they don't survive a reboot.
@@ -71,7 +71,7 @@ cmd_start() {
     fi
 
     _secure_vm "${vm_name}" "${runtime}" "${config_file}" "${project_path}"
-    _sync_claude_credentials "${vm_name}" "${runtime}"
+    _sync_claude_credentials "${vm_name}" "${runtime}" "${project_path}"
     _update_claude_code "${vm_name}" "${runtime}" "${config_file}"
     _inject_env_vars "${vm_name}" "${runtime}" "${config_file}"
     check_github_token "${config_file}"
@@ -135,6 +135,18 @@ _secure_vm() {
     local repos="${protected#repos=}"; repos="${repos%% *}"
     log_check "Host-run files protected" "${repos} git repo(s), aibox config read-only in the VM"
 
+    local lockdown_out
+    if ! lockdown_out=$(apply_boot_lockdown "${vm_name}" "${runtime}"); then
+        printf '%s\n' "${lockdown_out}" >&2
+        log_error "Could not install the boot lockdown (no agent jobs and a closed network at VM boot)."
+        exit 3
+    fi
+
+    # New hosts in the project's .mcp.json need your OK before they join the allowlist
+    if mcp_allow_enabled "${config_file}"; then
+        mcp_review_project_hosts "${vm_name}" "${project_path}" "${AIBOX_MCP_SEED:-0}"
+    fi
+
     apply_network_rules "${vm_name}" "${runtime}" "${config_file}" >/dev/null
     if ! check_network_rules "${vm_name}" "${runtime}"; then
         log_error "Network rules are not in place."
@@ -144,11 +156,18 @@ _secure_vm() {
 
     if mcp_allow_enabled "${config_file}"; then
         local mcp_hosts
-        mcp_hosts=$(mcp_server_hosts "${project_path}" | sed 's/:443$//' | paste -sd, - | sed 's/,/, /g')
+        mcp_hosts=$(mcp_allowed_hosts "${vm_name}" "${project_path}" | sed 's/:443$//' | paste -sd, - | sed 's/,/, /g')
         if [[ -n "${mcp_hosts}" ]]; then
             log_check "MCP servers allowed" "${mcp_hosts}"
         fi
     fi
+}
+
+# Single-quote a value for a shell script. Values are data: a `$(…)` or a space in
+# .aibox-env must not run or split when /etc/profile.d/aibox-env.sh is sourced.
+_sh_quote() {
+    local v="$1" q="'\\''"
+    printf "'%s'" "${v//\'/${q}}"
 }
 
 _inject_env_vars() {
@@ -165,8 +184,12 @@ _inject_env_vars() {
     while IFS= read -r var_name; do
         [[ -z "${var_name}" ]] && continue
         local var_value="${!var_name:-}"
+        if ! [[ "${var_name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            log_warn "Skipping env.pass_through entry with an invalid name"
+            continue
+        fi
         if [[ -n "${var_value}" ]]; then
-            env_script+="export ${var_name}='${var_value}'
+            env_script+="export ${var_name}=$(_sh_quote "${var_value}")
 "
             names+=("${var_name}")
         elif [[ "${var_name}" == "ANTHROPIC_API_KEY" && "${AIBOX_CLAUDE_SYNCED:-}" == "1" ]]; then
@@ -181,7 +204,11 @@ _inject_env_vars() {
     static_vars=$(parse_env_static "${config_file}")
     while IFS= read -r kv; do
         [[ -z "${kv}" ]] && continue
-        env_script+="export ${kv}
+        if ! [[ "${kv%%=*}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            log_warn "Skipping env.static entry with an invalid name"
+            continue
+        fi
+        env_script+="export ${kv%%=*}=$(_sh_quote "${kv#*=}")
 "
         names+=("${kv%%=*}")
     done <<< "${static_vars}"
@@ -203,7 +230,7 @@ _inject_env_vars() {
             if [[ "${key}" == "GH_TOKEN" || "${key}" == "GITHUB_TOKEN" ]] && github_use_host_token "${config_file}"; then
                 continue
             fi
-            env_script+="export ${kv}
+            env_script+="export ${key}=$(_sh_quote "${kv#*=}")
 "
             names+=("${key}")
         done <<< "${env_file_vars}"
@@ -272,55 +299,123 @@ prepare_history_dir() {
     done
     if [[ "${copied}" -gt 0 ]]; then
         local shown="${AIBOX_HISTORY_DIR}"
+        # shellcheck disable=SC2088  # a literal ~ for display
         [[ "${shown}" == "${HOME}"/* ]] && shown="~/${shown#"${HOME}"/}"
         log_check "History copied" "${copied} project(s) → ${shown}"
     fi
 }
 
 # Files and directories in ~/.claude that are runtime data, not configuration. They are
-# not copied into the VM.
+# not copied into the VM. history.jsonl (every prompt typed on the Mac, in any project),
+# sessions and backups (old copies of ~/.claude.json) say a lot about work outside this
+# project, so they stay on the Mac.
 AIBOX_CLAUDE_SYNC_EXCLUDES=(projects .credentials.json file-history shell-snapshots todos
-    debug statsig telemetry ide session-env paste-cache)
+    debug statsig telemetry ide session-env paste-cache
+    history.jsonl sessions backups cache downloads stats-cache.json
+    mcp-needs-auth-cache.json .last-cleanup .last-update-result.json .DS_Store)
+
+# Earlier aibox versions copied these from the host. They are removed from the VM once.
+AIBOX_CLAUDE_SYNC_PURGE=(history.jsonl sessions backups cache downloads stats-cache.json
+    mcp-needs-auth-cache.json)
 
 # Copy the host's ~/.claude configuration (settings, plugins, commands, agents, skills,
 # CLAUDE.md …) into the VM's own ~/.claude. One-way: changes the agent makes there stay in
 # the VM and are overwritten on the next start; they never reach the host. See
 # apply_fs_isolation for why ~/.claude is not shared.
+#
+# The archive is unpacked as the agent user, not root: ~/.claude belongs to the agent, and
+# root following a symlink planted there would write outside it.
 sync_claude_config() {
     local vm_name="$1" runtime="$2"
     local claude_dir="${HOME}/.claude"
     [[ -d "${claude_dir}" ]] || return 0
 
-    local excludes=() x
+    # Anchor each exclude to the top of ~/.claude: a bare ./cache also matches
+    # ./plugins/cache (where installed plugins live). bsdtar (macOS) anchors with ^,
+    # GNU tar with --anchored.
+    local excludes=(--exclude "._*") x anchor="^"
+    if ! tar --version 2>/dev/null | grep -q bsdtar; then
+        anchor=""
+        excludes+=(--anchored)
+    fi
     for x in "${AIBOX_CLAUDE_SYNC_EXCLUDES[@]}"; do
-        excludes+=(--exclude "./${x}")
+        excludes+=(--exclude "${anchor}./${x}")
     done
-    tar -C "${claude_dir}" "${excludes[@]}" -cf - . 2>/dev/null |
+    # tar exits 1 when a file changes while it is read (Claude running on the Mac). The
+    # copy is still good, so only the VM side decides success.
+    { COPYFILE_DISABLE=1 tar -C "${claude_dir}" "${excludes[@]}" -cf - . 2>/dev/null || true; } |
         vm_exec "${vm_name}" "${runtime}" sudo bash -c "
             set -e
+            if [ -L /home/agent/.claude ]; then rm -f /home/agent/.claude; fi
             install -d -o agent -g agent -m 700 /home/agent/.claude
-            tar -C /home/agent/.claude --no-same-owner -xf -
-            chown -R agent:agent /home/agent/.claude
+            install -d -m 700 /var/lib/aibox
+            if [ ! -e /var/lib/aibox/claude-sync-v2 ]; then
+                cd /home/agent/.claude
+                rm -rf -- ${AIBOX_CLAUDE_SYNC_PURGE[*]}
+                find . -maxdepth 1 -name '._*' -delete
+                cd /
+                touch /var/lib/aibox/claude-sync-v2
+            fi
+            sudo -u agent tar -C /home/agent/.claude -xf -
         " 2>/dev/null
+}
+
+# Write stdin to a file in the agent's home, as the agent user (mode 600). Root never
+# opens the path: if the agent swapped it for a symlink, root would overwrite the target
+# and hand its ownership to the agent (/etc/passwd, say), which is root in the VM and,
+# on OrbStack, your Mac's files. Arg 3 is relative to /home/agent.
+_write_agent_file() {
+    local vm_name="$1" runtime="$2" rel="$3"
+    # shellcheck disable=SC2016  # expanded in the VM
+    vm_exec "${vm_name}" "${runtime}" sudo -u agent -H bash -c '
+        set -e
+        umask 077
+        cd "$HOME"
+        mkdir -p "$(dirname "$1")"
+        rm -f "$1"
+        cat > "$1"
+    ' aibox-write "${rel}" 2>/dev/null
 }
 
 # Write the Claude OAuth credentials JSON (arg 3) to the VM's ~/.claude, readable only by
 # agent. It goes over stdin and lives only on the VM's disk.
 _write_vm_claude_credentials() {
     local vm_name="$1" runtime="$2" creds="$3"
-    printf '%s' "${creds}" | vm_exec "${vm_name}" "${runtime}" sudo bash -c "
-        set -e
-        install -d -o agent -g agent -m 700 /home/agent/.claude
-        umask 077
-        cat > /home/agent/.claude/.credentials.json
-        chown agent:agent /home/agent/.claude/.credentials.json
-        chmod 600 /home/agent/.claude/.credentials.json
-    " 2>/dev/null
+    printf '%s' "${creds}" | _write_agent_file "${vm_name}" "${runtime}" .claude/.credentials.json
+}
+
+# ~/.claude.json for the VM: the host's file with installMethod set to npm (that is how
+# Claude Code is installed there) and "projects" cut down to this project. The other
+# entries describe everything else you work on, which the agent has no need to see.
+_vm_claude_state() {
+    local state_file="$1"; shift
+    if command -v osascript &>/dev/null; then
+        osascript -l JavaScript - "${state_file}" "$@" 2>/dev/null <<'JXA' && return 0
+ObjC.import('Foundation');
+function run(argv) {
+    const file = argv[0], keep = argv.slice(1);
+    const s = $.NSString.stringWithContentsOfFileEncodingError(file, $.NSUTF8StringEncoding, null);
+    if (s.isNil()) throw new Error('unreadable');
+    const d = JSON.parse(s.js);
+    d.installMethod = 'npm';
+    const projects = {};
+    Object.keys(d.projects || {}).forEach(k => {
+        if (k === '/workspace' || k.indexOf('/workspace/') === 0 ||
+            keep.some(p => k === p || k.indexOf(p + '/') === 0)) projects[k] = d.projects[k];
+    });
+    d.projects = projects;
+    return JSON.stringify(d, null, 2);
+}
+JXA
+    fi
+    # No JSON parser (not macOS) or the file didn't parse: copy nothing rather than all of it
+    return 1
 }
 
 _sync_claude_credentials() {
     local vm_name="$1"
     local runtime="$2"
+    local project_path="${3:-}"
 
     local keychain_service="Claude Code-credentials"
     local keychain_account
@@ -363,22 +458,17 @@ _sync_claude_credentials() {
 
     # Copy ~/.claude.json into the VM so Claude Code skips onboarding.
     # This file lives outside ~/.claude/, so sync_claude_config doesn't cover it.
-    # Patch installMethod to "npm" since Claude Code is installed via npm in the VM.
     local state_file="${HOME}/.claude.json"
     if [[ -f "${state_file}" ]]; then
-        local patched
-        patched=$(sed 's/"installMethod": *"[^"]*"/"installMethod": "npm"/' "${state_file}")
-        case "${runtime}" in
-            orbstack)
-                printf '%s' "${patched}" | orb run -m "${vm_name}" sudo bash -c \
-                    "cat > /home/agent/.claude.json && chmod 600 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
-                    2>/dev/null || true
-                ;;
-            lima)
-                printf '%s' "${patched}" | limactl shell "${vm_name}" -- sudo bash -c \
-                    "cat > /home/agent/.claude.json && chmod 600 /home/agent/.claude.json && chown agent:agent /home/agent/.claude.json" \
-                    2>/dev/null || true
-                ;;
-        esac
+        local keep=() patched
+        if [[ -n "${project_path}" ]]; then
+            keep+=("${project_path}" "$(repo_main_path "${project_path}")")
+        fi
+        if patched=$(_vm_claude_state "${state_file}" ${keep[@]+"${keep[@]}"}); then
+            printf '%s' "${patched}" | _write_agent_file "${vm_name}" "${runtime}" .claude.json ||
+                log_warn "Could not copy ~/.claude.json into the VM"
+        else
+            log_warn "Could not read ~/.claude.json; Claude Code in the VM may ask to be set up again"
+        fi
     fi
 }

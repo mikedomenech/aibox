@@ -30,7 +30,8 @@ Consequences:
 - Both exec and start check `KEY=VALUE` format and `env_name_allowed`: a valid name, and not one of the host-affecting names such as `PATH`, `BASH_ENV`, `LD_*`, `DYLD_*` or `ORBENV`. They warn on and skip bad lines.
 - The file path comes from `config_env_file`, which refuses symlinks and paths outside the project.
 - Inside the VM the file is **hidden** (bound over by an empty mode-000 file), so the agent can't read your secrets or change them. See [host-protection](host-protection.md).
-- Values aren't unquoted or escaped. In profile.d they're written as `export KEY=value` verbatim, so values with spaces or shell metacharacters break the profile script. Pass-through values are single-quoted, so a value containing `'` breaks that line.
+- Values are data. In profile.d every value (pass-through, static, env file) is written single-quoted by `_sh_quote`, so spaces, `$(…)` and `'` are literal, as they are on the ORBENV path. Before 2026-12-08 env-file values were written verbatim: an `.aibox-env` the agent created (when you had none) with `X=$(cmd)` ran `cmd` in every login shell, including the sudo-capable user's. Names in `env.pass_through` and `env.static` must be valid identifiers.
+- A relative `env_file` is resolved against the config file's folder (`_config_relative`), so `--config` works from another directory.
 
 `aibox init` writes `.aibox-env.example` and makes sure `.aibox-env` is in `.gitignore`.
 **Never commit or read `.aibox-env`.**

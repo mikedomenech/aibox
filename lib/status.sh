@@ -28,10 +28,10 @@ cmd_status() {
     runtime=$(detect_runtime "${config_runtime}") || exit 1
 
     local project_path
-    project_path=$(parse_config "${config_file}" "project_path" ".")
-    project_path="$(cd "${project_path}" && pwd)"
+    project_path=$(resolve_project_path "${config_file}") || exit 1
     local vm_name
     vm_name=$(get_vm_name "${project_path}" "${runtime}")
+    require_registered_config "${vm_name}" "${config_file}"
 
     if ! vm_exists "${vm_name}" "${runtime}"; then
         log_error "VM '${vm_name}' not found. Run 'aibox setup' first."
@@ -81,7 +81,10 @@ JSON
             echo -e "  Status: ${YELLOW}stopped${NC}" ;;
     esac
     echo "  Runtime: ${runtime}"
-    echo "  Project: ${project_path} → /workspace"
+    echo "  Project: $(repo_main_path "${project_path}") → /workspace"
+    if worktree_info "${project_path}" >/dev/null; then
+        echo "  Worktree: ${project_path} (mounted at the same path in the VM)"
+    fi
     echo ""
     echo "  Resources:"
     echo "    CPU: ${cpu} cores"

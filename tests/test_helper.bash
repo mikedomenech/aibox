@@ -7,13 +7,15 @@ AIBOX_BIN="${AIBOX_DIR}/bin/aibox"
 # Create a temporary project directory for testing
 setup_test_project() {
     TEST_PROJECT_DIR="$(mktemp -d)"
+    # Keep test VMs' history folders, config records and MCP approvals out of ~/.aibox-data
+    export AIBOX_DATA_DIR="${TEST_PROJECT_DIR}.data"
     cd "${TEST_PROJECT_DIR}" || exit 1
 }
 
 # Clean up temporary project directory
 teardown_test_project() {
     if [[ -n "${TEST_PROJECT_DIR:-}" && -d "${TEST_PROJECT_DIR}" ]]; then
-        rm -rf "${TEST_PROJECT_DIR}"
+        rm -rf "${TEST_PROJECT_DIR}" "${TEST_PROJECT_DIR}.data"
     fi
 }
 

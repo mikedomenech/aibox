@@ -126,6 +126,7 @@ parse_network_rules() {
     awk '
         /^network:/ { in_network = 1; next }
         /^[a-z]/ && !/^network:/ { in_network = 0 }
+        /^[[:space:]]*#/ { next }
         in_network && /^  allow:/ { in_allow = 1; next }
         in_network && /^  [a-z]/ && !/^  allow:/ { in_allow = 0 }
         in_allow && /host:/ {
@@ -156,8 +157,9 @@ parse_host_services() {
     awk '
         /^network:/ { in_network = 1; next }
         /^[a-z]/ && !/^network:/ { in_network = 0 }
-        in_network && /host_services:/ { in_hs = 1; next }
-        in_network && /^  [a-z]/ && !/host_services:/ { in_hs = 0 }
+        /^[[:space:]]*#/ { next }
+        in_network && /^  host_services:/ { in_hs = 1; next }
+        in_network && /^  [a-z]/ { in_hs = 0 }
         in_hs && /port:/ {
             port = $0
             sub(/.*port:[[:space:]]*/, "", port)
@@ -237,17 +239,19 @@ validate_config() {
     memory=$(parse_config "${config_file}" "resources.memory" "4096")
     disk=$(parse_config "${config_file}" "resources.disk" "20")
 
-    if [[ "${cpu}" -lt 1 || "${cpu}" -gt 8 ]] 2>/dev/null; then
+    # Digits only before comparing: [[ -lt ]] evaluates its operands as arithmetic, which
+    # lets a value like a[$(cmd)] run a command, and makes words compare as 0.
+    if [[ ! "${cpu}" =~ ^[0-9]{1,6}$ ]] || [[ "${cpu}" -lt 1 || "${cpu}" -gt 8 ]]; then
         log_error "Invalid CPU count: ${cpu}. Must be 1-8."
         ((errors++))
     fi
 
-    if [[ "${memory}" -lt 512 || "${memory}" -gt 16384 ]] 2>/dev/null; then
+    if [[ ! "${memory}" =~ ^[0-9]{1,6}$ ]] || [[ "${memory}" -lt 512 || "${memory}" -gt 16384 ]]; then
         log_error "Invalid memory: ${memory}MB. Must be 512-16384."
         ((errors++))
     fi
 
-    if [[ "${disk}" -lt 5 || "${disk}" -gt 100 ]] 2>/dev/null; then
+    if [[ ! "${disk}" =~ ^[0-9]{1,6}$ ]] || [[ "${disk}" -lt 5 || "${disk}" -gt 100 ]]; then
         log_error "Invalid disk: ${disk}GB. Must be 5-100."
         ((errors++))
     fi
@@ -255,7 +259,7 @@ validate_config() {
     # Validate project path
     local project_path
     project_path=$(parse_config "${config_file}" "project_path" ".")
-    if [[ ! -d "${project_path}" ]]; then
+    if ! (cd "$(dirname "${config_file}")" && [[ -d "${project_path}" ]]); then
         log_error "Project path not found: ${project_path}"
         ((errors++))
     fi
@@ -292,8 +296,31 @@ config_env_file() {
     local config_file="$1"
     local env_file
     env_file=$(parse_config "${config_file}" "env_file" ".aibox-env")
+    env_file=$(_config_relative "${config_file}" "${env_file}")
     config_path_safe "${config_file}" "${env_file}" || return 0
     echo "${env_file}"
+}
+
+# Path of the post_install script, or nothing if unset or not safe to read.
+config_post_install() {
+    local config_file="$1" script
+    script=$(parse_config "${config_file}" "provision.post_install" "")
+    [[ -n "${script}" ]] || return 0
+    script=$(_config_relative "${config_file}" "${script}")
+    config_path_safe "${config_file}" "${script}" 2>/dev/null || return 0
+    echo "${script}"
+}
+
+# A path from the config, relative to the config file's directory (so --config works from
+# another directory). Unchanged when the config is in the current directory.
+_config_relative() {
+    local config_file="$1" path="$2" dir
+    dir=$(dirname "${config_file}")
+    if [[ "${path}" == /* || "${dir}" == . ]]; then
+        echo "${path}"
+    else
+        echo "${dir}/${path}"
+    fi
 }
 
 # Whether an env file may set this variable. Valid names only, and none that change how
@@ -308,4 +335,43 @@ env_name_allowed() {
             return 1 ;;
     esac
     return 0
+}
+
+# aibox trust-config: record the config file found here as the one this VM uses. Needed
+# after you move or add an aibox.yaml yourself (see require_registered_config). It asks
+# first, showing the file, because the agent may be the one who put it there.
+cmd_trust_config() {
+    local config_file="aibox.yaml" skip_confirm=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --config) config_file="$2"; shift 2 ;;
+            --yes|-y) skip_confirm=true; shift ;;
+            --help|-h) echo "Usage: aibox trust-config [--yes] [--config <path>]"; exit 0 ;;
+            *) log_error "Unknown option: $1"; exit 1 ;;
+        esac
+    done
+    require_config "${config_file}"
+
+    local runtime project_path vm_name
+    runtime=$(detect_runtime "$(parse_config "${config_file}" "runtime" "auto")") || exit 1
+    project_path=$(resolve_project_path "${config_file}") || exit 1
+    vm_name=$(get_vm_name "${project_path}" "${runtime}")
+
+    echo ""
+    log_info "VM:      ${vm_name}"
+    log_info "Config:  $(config_abs_path "${config_file}")"
+    log_info "Project: ${project_path}"
+    echo ""
+    if [[ "${skip_confirm}" != true ]]; then
+        log_warn "Only continue if you wrote this file. Read it first: it decides what the agent gets"
+        log_warn "(GitHub token, host environment variables, network access)."
+        local confirm
+        read -rp "Use this config for '${vm_name}'? [y/N] " confirm || confirm=""
+        if [[ "${confirm}" != [yY] && "${confirm}" != [yY][eE][sS] ]]; then
+            log_info "Cancelled."
+            exit 2
+        fi
+    fi
+    register_config "${vm_name}" "${config_file}" 1
+    log_success "Config registered for '${vm_name}'."
 }

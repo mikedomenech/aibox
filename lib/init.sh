@@ -31,6 +31,15 @@ cmd_init() {
         exit 1
     fi
 
+    case "${preset}" in
+        ""|node|python|go|rust|fullstack) ;;
+        *)
+            log_error "Unknown preset: ${preset}"
+            log_error "Available: node, python, go, rust, fullstack"
+            exit 1
+            ;;
+    esac
+
     # Copy template
     local template_dir="${AIBOX_DIR}/templates"
 

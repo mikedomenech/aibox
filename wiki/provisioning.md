@@ -18,19 +18,19 @@ longer isolates early). Only the default user runs during this phase; `agent` ru
 2. GitHub CLI from `cli.github.com`'s apt repo. Creates `agent` if it's missing (the Lima path) and configures the gh git credential helper for `agent`.
 3. Languages, if set:
    - **node**: NodeSource `setup_<ver>.x` + `nodejs`.
-   - **python**: `apt install python<ver> python3-pip python3-venv`. Ubuntu 22.04 apt has 3.10, so `python3.12` probably fails without the deadsnakes PPA **(unverified)**.
-   - **go**: tarball from `go.dev/dl` into `/usr/local/go`, with PATH set in `/etc/profile.d/go.sh`.
-   - **rust**: rustup for the *provisioning user*, not `agent`. **(unverified whether `agent` can use it)**
+   - **python**: `apt install python3 python3-pip python3-venv`, then `python<ver>` as well if that Ubuntu release packages it. Otherwise it prints which version you got and carries on (it used to fail the whole setup).
+   - **go**: tarball from `go.dev/dl` into `/usr/local/go`, for the VM's architecture, with PATH set in `/etc/profile.d/go.sh` and `go`/`gofmt` linked into `/usr/local/bin` (non-login `exec` shells don't read profile.d). A version like `1.22` becomes `1.22.0`: Go's download names always have three parts, and `go1.22.linux-arm64.tar.gz` is a 404.
+   - **rust**: rustup run as `agent` (`sudo -u agent -H`), so it lands in `/home/agent/.cargo`. PATH is set in `/etc/profile.d/cargo.sh` **(unverified that non-login `exec` commands find `cargo`; use `aibox exec bash -lc …` if not)**.
 4. Agents: `claude` → `sudo npm install -g @anthropic-ai/claude-code`. Failure is swallowed. Any other agent name just prints "manual installation required".
 5. `extra_packages` via apt.
-6. `post_install`: the file's **contents are inlined** into the script. The path is relative to the directory of `aibox.yaml`. It is refused if it's a symlink or outside the project (`config_path_safe`), because otherwise an agent-edited `aibox.yaml` could copy any host file into the VM.
+6. `post_install`: the file's **contents are inlined** into the script. The path is relative to the directory of `aibox.yaml`. It is refused if it's a symlink or outside the project (`config_path_safe`), because otherwise an agent-edited `aibox.yaml` could copy any host file into the VM. The script itself is **read-only inside the VM** ([host-protection](host-protection.md)): it runs with sudo rights before the host is hidden, so an agent that could edit it would own the next VM.
 
 Any failure exits 3 with "Provisioning failed".
 
 ## Images
 
 - OrbStack: `orb create ubuntu <vm>` (whatever OrbStack's default Ubuntu release is).
-- Lima: Ubuntu 22.04 arm64 cloud image. The generated config goes to `/tmp/<vm>.yaml` and is deleted after creation.
+- Lima: Ubuntu 22.04 arm64 cloud image. The generated config goes into a `mktemp -d` folder and is deleted after creation.
 
 ## Updating tools in an existing VM
 

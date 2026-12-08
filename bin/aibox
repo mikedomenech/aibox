@@ -26,6 +26,7 @@ Commands:
     teardown    Destroy the VM and free resources
     status      Show VM status and configuration
     exec        Execute a command inside the VM
+    trust-config  Accept the aibox.yaml found here as this VM's config (after moving it)
 
 Options:
     --help      Show this help message
@@ -48,8 +49,15 @@ EOF
 # and run the command from there. AIBOX_CALLER_DIR keeps where the user was, so `exec`
 # starts in the matching folder inside the VM (vm_workdir). Skipped with --config.
 _enter_config_dir() {
-    local arg d
-    for arg in "$@"; do [[ "${arg}" == --config ]] && return 0; done
+    local command="$1" arg d
+    shift
+    # exec takes --config only as its first argument; anything later belongs to the
+    # command being run (aibox exec mytool --config x)
+    if [[ "${command}" == exec ]]; then
+        [[ "${1:-}" == --config ]] && return 0
+    else
+        for arg in "$@"; do [[ "${arg}" == --config ]] && return 0; done
+    fi
     AIBOX_CALLER_DIR="$(pwd -P)"
     export AIBOX_CALLER_DIR
     d="${AIBOX_CALLER_DIR}"
@@ -68,7 +76,7 @@ main() {
     shift
 
     case "${command}" in
-        setup|start|stop|teardown|status|exec) _enter_config_dir "$@" ;;
+        setup|start|stop|teardown|status|exec|trust-config) _enter_config_dir "${command}" "$@" ;;
     esac
 
     case "${command}" in
@@ -99,6 +107,10 @@ main() {
         exec)
             source "${LIB_DIR}/exec.sh"
             cmd_exec "$@"
+            ;;
+        trust-config)
+            source "${LIB_DIR}/config.sh"
+            cmd_trust_config "$@"
             ;;
         --help|-h|help)
             usage
