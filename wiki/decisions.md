@@ -1,7 +1,7 @@
 ---
 title: Decision log
 sources: [specs/research.md, specs/plan.md]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Decision log
@@ -11,6 +11,7 @@ whenever a change makes a non-obvious choice.
 
 | Date | Decision | Why | Ref |
 |------|----------|-----|-----|
+| 2026-12-08 | `network.allow_web` opens TCP 80/443 to any host (v4 and v6), off by default, as a port rule rather than a host list | Agents need general web access (docs, WebFetch). Host allowlists can't express "the web", and IP snapshots break on CDNs. Other ports stay closed to limit what an open box can reach | #16 |
 | 2026-12-06 | VM history lives in `~/.aibox-data/history/<vm>` (host, outside `~/.claude`), bound as `~/.claude/projects`, seeded once from `-workspace*`. One VM restart on upgrade | Keep `/resume` and memory across restarts and teardown without letting the agent write anything host Claude reads. Remounting can't reach the host once `/mnt/mac` is hidden, hence the restart | fix/security-gotchas |
 | 2026-12-04 | **Treat project files as untrusted by the host.** Make `.git/config`/hooks, project Claude settings and `aibox.yaml` read-only, and hide `.aibox-env`, inside the VM on every start and exec. Host-side, refuse symlinked or out-of-project paths and host-affecting env names, and scope env to `orb` | A session inside aibox showed the agent could plant code the host runs later (git hooks, Claude hooks, a `PATH` hijack via `.aibox-env`). Read-only binds keep commits working. Opt-outs exist for git-config-writing workflows | fix/security-gotchas |
 | 2026-12-04 | **VM-local `~/.claude`**: a one-way copy of config, the token written only in the VM. `share_history` opt-in | The host `~/.claude` bind was writable (host settings hooks). It also put the token in a mode-644 host file. Default off, because shared history lets the agent write memory that host sessions read | fix/security-gotchas |

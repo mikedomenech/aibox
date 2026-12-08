@@ -20,6 +20,11 @@ network:
   # NodeSource, go.dev, Rust tooling, etc.). DNS is always allowed.
   allow_defaults: true
 
+  # Open web access: let the agent reach ANY host on ports 80/443 (web browsing,
+  # docs, APIs). Other ports stay blocked. The agent can then send data anywhere
+  # on the web, so leave this off unless you need it.
+  # allow_web: false
+
   # Allow the remote (HTTP/SSE) MCP servers configured in Claude Code
   # (~/.claude.json and the project's .mcp.json) so they work inside the VM
   allow_mcp_servers: true

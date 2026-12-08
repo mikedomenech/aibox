@@ -63,6 +63,7 @@ resources:
 network:
   allow_defaults: true    # npm, pypi, github, anthropic API, etc.
   allow_mcp_servers: true # remote MCP servers configured in Claude Code
+  # allow_web: true       # any host on ports 80/443 (off by default)
   # allow:
   #   - host: "my-api.company.com"
   #     port: 443
@@ -97,6 +98,10 @@ When `allow_defaults: true`, these hosts are reachable:
 | sh.rustup.rs, static.rust-lang.org | Rust install |
 
 Everything else is blocked by default via iptables OUTPUT chain rules.
+
+Set `allow_web: true` to let the agent reach **any** host on ports 80 and 443 (for web
+browsing, docs and arbitrary APIs). Other ports stay blocked. This also lets the agent send
+project data to any website, so enable it only when you need it.
 
 ### MCP Servers
 

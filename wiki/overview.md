@@ -1,7 +1,7 @@
 ---
 title: Overview
 sources: [README.md, bin/aibox, specs/spec.md]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # aibox overview

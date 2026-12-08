@@ -96,6 +96,9 @@ JSON
         rules=$(parse_network_rules "${config_file}")
         local allow_defaults
         allow_defaults=$(parse_config "${config_file}" "network.allow_defaults" "true")
+        if [[ "$(parse_config "${config_file}" "network.allow_web" "false")" == "true" ]]; then
+            echo "    Web: any host on ports 80/443 (allow_web)"
+        fi
         if [[ "${allow_defaults}" == "true" ]]; then
             echo "    Defaults: npm, pypi, github, anthropic (enabled)"
         fi

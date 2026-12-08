@@ -1,13 +1,19 @@
 ---
 title: Wiki log
 sources: []
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Wiki log
 
 This log is append-only, newest entry first. Each entry has the date, what changed in the code or
 the wiki, and the pages touched.
+
+## 2026-12-08: `network.allow_web` (#16)
+
+- Code: `web_allow_rules` in `lib/network.sh` adds TCP 80/443 ACCEPT to any destination (iptables and ip6tables) when `network.allow_web: true`. `aibox status` shows it. Template and README document it. New `tests/test_web.bats`.
+- Updated: [network-isolation](network-isolation.md), [configuration](configuration.md), [security-model](security-model.md), [commands](commands.md), [decisions](decisions.md).
+- Reviewed, no change: [overview](overview.md).
 
 ## 2026-12-06: persistent VM history
 

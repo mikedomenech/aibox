@@ -1,7 +1,7 @@
 ---
 title: Commands
 sources: [bin/aibox, lib/init.sh, lib/setup.sh, lib/start.sh, lib/stop.sh, lib/teardown.sh, lib/status.sh, lib/exec.sh, specs/contracts/cli-commands.md]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Commands
@@ -22,7 +22,7 @@ runtime, `project_path` and the VM name the same way. See [architecture](archite
 ## Notes
 
 - Running `start` on an already-running VM is normal and useful. It re-secures the VM and re-syncs credentials. The one exception: the first `start` after upgrading from a version that shared `~/.claude` **restarts the VM once** to attach the history folder, which ends sessions running in it.
-- `status` shows the network *config*, not live iptables, and doesn't list defaults or MCP hosts individually. `--json` includes name, status, runtime, project and resources only.
+- `status` shows the network *config*, not live iptables, and doesn't list defaults or MCP hosts individually. It shows a `Web:` line when `allow_web` is on. `--json` includes name, status, runtime, project and resources only.
 - `stop` exits 1 when the VM is already stopped, so scripts should use `|| true`.
 - `specs/contracts/cli-commands.md` describes an earlier design. Its exit codes for start "2 already running" and stop timeouts don't match the code. This page is the current reference.
 
